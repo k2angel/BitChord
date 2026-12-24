@@ -66,6 +66,14 @@ object ListeningStats {
     }
 
     /**
+     * Resolves an artist's image from the local OpenSubsonic snapshot. When
+     * absent, historical entries fall back to the artwork they recorded (which
+     * may be the album cover).
+     */
+    @Volatile
+    var artistArtworkResolver: ((String?) -> String?)? = null
+
+    /**
      * The month being written to, held open between samples.
      *
      * Guarded by its own lock rather than made thread-safe piecewise: a sample
@@ -79,6 +87,7 @@ object ListeningStats {
 
     /** Set when [open] has changes not yet on disk. */
     private var dirty = false
+    private var pendingWrites = 0
 
     /**
      * Where every write to this folder happens.
@@ -134,10 +143,23 @@ object ListeningStats {
      * the same threshold the scrobbler uses.
      */
     fun record(song: Song, playedMs: Long, countsAsPlay: Boolean) {
+        recordInternal(song, playedMs, if (countsAsPlay) 1 else 0, System.currentTimeMillis())
+    }
+
+    /**
+     * Imports plays recorded by the connected Subsonic server at their original
+     * timestamp. The server only exposes an aggregate play count and last
+     * played time, so the plays are attributed to that timestamp.
+     */
+    fun recordAt(song: Song, playedMs: Long, plays: Int, timestampMs: Long) {
+        recordInternal(song, playedMs, plays.coerceAtLeast(0), timestampMs)
+    }
+
+    private fun recordInternal(song: Song, playedMs: Long, playCount: Int, timestampMs: Long) {
         if (!ready) return
-        if (playedMs <= 0 && !countsAsPlay) return
+        if (playedMs <= 0 && playCount <= 0) return
         if (song.videoId.isBlank()) return
-        val now = System.currentTimeMillis()
+        val now = timestampMs
         val at = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val dayKey = "${at.year}-${"%02d".format(at.monthValue)}-${"%02d".format(at.dayOfMonth)}"
         synchronized(lock) {
@@ -163,17 +185,17 @@ object ListeningStats {
             if (track.artistId == null) track.artistId = song.artistId
             if (track.art == null) track.art = song.thumbnailUrl
             if (song.isPodcast) track.podcast = true
-            if (countsAsPlay) track.plays++
+            track.plays += playCount
 
             // Day-level sub-bucket for the track.
             val trackDay = bucket.trackDays.computeIfAbsent(dayKey) { DayStats() }
             trackDay.ms += playedMs
-            if (countsAsPlay) trackDay.plays++
+            trackDay.plays += playCount
 
             // Also populate per-entity days map so weekRange() can read it.
             track.days.computeIfAbsent(dayKey) { DayStats() }.also { d ->
                 d.ms += playedMs
-                if (countsAsPlay) d.plays++
+                d.plays += playCount
             }
 
             // The lead artist, not the credit as a string. A track billed
@@ -201,18 +223,18 @@ object ListeningStats {
                     NameEntry(name = name, art = song.thumbnailUrl)
                 }
                 artist.ms += playedMs
-                if (countsAsPlay) artist.plays++
+                artist.plays += playCount
                 if (artist.id == null) artist.id = song.artistId
 
                 // Day-level sub-bucket for the artist.
                 val artistDay = bucket.artistDays.computeIfAbsent(dayKey) { DayStats() }
                 artistDay.ms += playedMs
-                if (countsAsPlay) artistDay.plays++
+                artistDay.plays += playCount
 
                 // Also populate per-entity days map so weekRange() can read it.
                 artist.days.computeIfAbsent(dayKey) { DayStats() }.also { d ->
                     d.ms += playedMs
-                    if (countsAsPlay) d.plays++
+                    d.plays += playCount
                 }
             }
 
@@ -224,18 +246,18 @@ object ListeningStats {
                     NameEntry(name = name, sub = song.artist, art = song.thumbnailUrl)
                 }
                 album.ms += playedMs
-                if (countsAsPlay) album.plays++
+                album.plays += playCount
                 if (album.id == null) album.id = song.albumId
 
                 // Day-level sub-bucket for the album.
                 val albumDay = bucket.albumDays.computeIfAbsent(dayKey) { DayStats() }
                 albumDay.ms += playedMs
-                if (countsAsPlay) albumDay.plays++
+                albumDay.plays += playCount
 
                 // Also populate per-entity days map so weekRange() can read it.
                 album.days.computeIfAbsent(dayKey) { DayStats() }.also { d ->
                     d.ms += playedMs
-                    if (countsAsPlay) d.plays++
+                    d.plays += playCount
                 }
             }
 
@@ -254,7 +276,20 @@ object ListeningStats {
      * than re-serialising a month every time a track ticks over.
      */
     fun flush() {
-        pending()?.let { (key, snapshot) -> writer.launch { write(key, snapshot) } }
+        pending()?.let { (key, snapshot) ->
+            synchronized(lock) { pendingWrites++ }
+            writer.launch { write(key, snapshot) }
+        }
+    }
+
+    /** Writes everything pending, including an import that touched older months. */
+    suspend fun flushNow() {
+        repeat(500) {
+            flush()
+            val remaining = synchronized(lock) { pendingWrites }
+            if (remaining <= 0) return
+            kotlinx.coroutines.delay(10)
+        }
     }
 
     /** As [flush], for a caller that is about to read back what it wrote. */
@@ -286,6 +321,7 @@ object ListeningStats {
      * month rather than a truncated one.
      */
     private suspend fun write(key: String, snapshot: StoredBucket) = writeLock.withLock {
+        try {
         runCatching {
             directory.mkdirs()
             val file = File(directory, "$key.json")
@@ -298,6 +334,9 @@ object ListeningStats {
             }
             version++
         }.onFailure { Log.w(TAG, "Could not write listening bucket $key", it) }
+        } finally {
+            synchronized(lock) { pendingWrites = (pendingWrites - 1).coerceAtLeast(0) }
+        }
     }
 
     /** The bucket for [month], loading or creating it and retiring the last one. */
@@ -308,6 +347,7 @@ object ListeningStats {
         // has to reach disk before it is dropped on the floor.
         open?.let { previous ->
             val stale = previous.snapshot()
+            synchronized(lock) { pendingWrites++ }
             writer.launch { write(previous.key, stale) }
         }
         val loaded = read(key) ?: StoredBucket(month = key)
@@ -756,7 +796,9 @@ object ListeningStats {
                         RankedEntry(
                             title = entry.name,
                             subtitle = entry.sub,
-                            artworkUrl = ArtistFacts.imageFor(entry.name) ?: entry.art,
+                            artworkUrl = ArtistFacts.imageFor(entry.name)
+                                ?: artistArtworkResolver?.invoke(entry.id)
+                                ?: entry.art,
                             browseId = entry.id ?: ArtistFacts.browseIdFor(entry.name),
                             ms = ms,
                             plays = plays,
@@ -769,7 +811,9 @@ object ListeningStats {
                         RankedEntry(
                             title = it.name,
                             subtitle = it.sub,
-                            artworkUrl = ArtistFacts.imageFor(it.name) ?: it.art,
+                            artworkUrl = ArtistFacts.imageFor(it.name)
+                                ?: artistArtworkResolver?.invoke(it.id)
+                                ?: it.art,
                             browseId = it.id ?: ArtistFacts.browseIdFor(it.name),
                             ms = it.ms,
                             plays = it.plays,
