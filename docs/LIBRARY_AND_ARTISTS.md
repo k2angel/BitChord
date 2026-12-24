@@ -36,6 +36,11 @@ orders.
 - `lastPlayed`: latest `songs.played` timestamp among the album's tracks.
 - `playCount`: `max(album.playCount, sum(song.playCount))`.
 
+Label pages (`buildLabelPage`) query only the matching albums' songs in
+chunked `albumId IN (...)` statements with a limit, rather than loading the
+whole `songs` table and filtering in memory; together with v6's capped
+comments this avoids CursorWindow overflow on large libraries.
+
 `SubsonicBackendImpl.library()` computes album last-played/play-count stats
 from the local snapshot for both normal and offline album shelves. The
 Library `Show all` route reads the live shelf from `libraryState` by title and
