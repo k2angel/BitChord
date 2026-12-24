@@ -162,6 +162,15 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             db.execSQL("ALTER TABLE songs ADD COLUMN artistCredits TEXT")
             db.execSQL("ALTER TABLE albums ADD COLUMN artistCredits TEXT")
         }
+        if (oldVersion < 6) {
+            // Some LMS rows carry scanner dumps (APIC blocks) in comment,
+            // megabytes long. One such row overflowed the CursorWindow for
+            // whole-table reads such as the label page and aborted the cursor.
+            db.execSQL(
+                "UPDATE songs SET comment = substr(comment, 1, $SUBSONIC_COMMENT_LIMIT) " +
+                    "WHERE length(comment) > $SUBSONIC_COMMENT_LIMIT",
+            )
+        }
     }
 
     fun activeGeneration(): Long = lock.withLock {
@@ -275,7 +284,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 bindNullable(stmt, 22, r.created)
                 bindNullable(stmt, 23, r.path)
                 bindNullable(stmt, 24, r.played)
-                stmt.bindString(25, r.comment)
+                stmt.bindString(25, r.comment.take(SUBSONIC_COMMENT_LIMIT))
                 bindNullable(stmt, 26, r.artistCredits)
                 stmt.executeInsert()
             }
@@ -475,9 +484,12 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 5
+        private const val VERSION = 6
     }
 }
+
+/** Longest comment kept from a server row; LMS can emit image metadata here. */
+internal const val SUBSONIC_COMMENT_LIMIT = 1000
 
 internal fun encodeArtistCredits(artists: List<ArtistRef>): String? {
     if (artists.isEmpty()) return null

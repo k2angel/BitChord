@@ -1660,13 +1660,28 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     .thenByDescending { it.year }
                     .thenBy { it.name.lowercase() },
             )
-        val albumIds = albums.map { it.id }.toSet()
-        val songs = if (albumIds.isEmpty()) emptyList() else
-            db.querySongs(gen, order = "COALESCE(playCount,0) DESC, title COLLATE NOCASE")
-                .asSequence()
-                .filter { it.albumId in albumIds }
-                .take(50)
-                .toList()
+        val albumIds = albums.map { it.id }
+        // Query only this label's albums in bounded chunks. Reading every song
+        // and filtering in memory filled a whole-table cursor and hit LMS rows
+        // with megabyte comments ("Row too big to fit into CursorWindow").
+        val topSongs = LinkedHashMap<String, SubSongRow>()
+        albumIds.chunked(500).forEach { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            val sql = """SELECT * FROM songs WHERE generation=? AND albumId IN ($placeholders)
+                ORDER BY COALESCE(playCount,0) DESC, title COLLATE NOCASE LIMIT 50"""
+            db.rawQuery(sql, arrayOf(gen.toString()) + chunk.toTypedArray()).use { c ->
+                while (c.moveToNext()) {
+                    val row = c.toSongRow()
+                    topSongs[row.id] = row
+                }
+            }
+        }
+        val songs = topSongs.values
+            .sortedWith(
+                compareByDescending<SubSongRow> { it.playCount }
+                    .thenBy { it.title.lowercase() },
+            )
+            .take(50)
         val singlesAndEps = albums.filter { it.isSingleOrEp() }
         val fullAlbums = albums.filterNot { it.isSingleOrEp() }
         return ArtistPage(

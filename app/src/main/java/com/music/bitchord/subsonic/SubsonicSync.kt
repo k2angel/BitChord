@@ -388,7 +388,7 @@ object SubsonicSync {
             created = obj.str("created"),
             path = obj.str("path"),
             played = obj.str("played")?.takeIf { it.isNotBlank() },
-            comment = obj.str("comment").orEmpty(),
+            comment = obj.str("comment").orEmpty().take(SUBSONIC_COMMENT_LIMIT),
             artistCredits = encodeArtistCredits(artistRefs),
         )
     }
