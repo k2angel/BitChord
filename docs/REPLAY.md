@@ -1,0 +1,35 @@
+# Replay / local statistics
+
+## Local recording
+- `ListeningRecorder` → `ListeningStats.record(song, playedMs, countsAsPlay)`.
+- `ListeningStats` stores monthly JSON files (tracks / artists / albums / hours / days).
+- `recordAt(song, playedMs, plays, timestampMs)` allows importing multiple plays at past
+  timestamps.
+- `flushNow()` waits for pending monthly writes to complete.
+
+## Importing Subsonic scrobble history
+- `SubsonicReplayImport.kt`
+  - Runs `syncFromSnapshot()` at startup and after a successful sync.
+  - Reads `songs.playCount` / `songs.played` from the DB and tracks the imported count
+    per song in SharedPreferences `bitchord_subsonic_replay` (key: `server|songId`).
+  - Adds the difference `playCount - baseline` to the month of the `played` timestamp via
+    `recordAt`.
+  - On successful local scrobble submission, `onLocalScrobble(songId)` increments the
+    baseline by 1 to prevent double counting on the next sync.
+  - The baseline never decreases (the snapshot may be older than local scrobbles).
+  - This is approximate because the server does not expose listen event history: it uses
+    play count plus last played timestamp.
+
+## Artist artwork
+- `SubsonicArtwork.artistArtworkUrl(artistId)` builds `SubsonicConfig.coverUrl` from local
+  DB `artists.coverArt`.
+- Registered as `ListeningStats.artistArtworkResolver` at `AppSettings` startup.
+- `ListeningStats.summary` uses `ArtistFacts.imageFor` → `artistArtworkResolver(entry.id)`
+  → existing `entry.art` for artist rankings, fixing legacy Replay data that used album
+  art as artist images.
+
+## Related files
+- `app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt`
+- `app/src/main/java/com/music/bitchord/subsonic/SubsonicReplayImport.kt`
+- `app/src/main/java/com/music/bitchord/subsonic/SubsonicArtwork.kt`
+- `app/src/main/java/com/music/bitchord/playback/PlaybackService.kt` (scrobble / markPlayed)
