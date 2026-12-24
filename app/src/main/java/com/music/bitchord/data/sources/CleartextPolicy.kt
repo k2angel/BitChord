@@ -1,34 +1,23 @@
 package com.music.bitchord.data.sources
 
 import android.security.NetworkSecurityPolicy
-import com.music.bitchord.BuildConfig
+import com.music.bitchord.subsonic.SubsonicConfig
 import com.music.bitchord.data.sources.module.ModuleSandboxPolicy
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * Whether BitChord will send plain HTTP to [url]'s host, for the addresses a
- * person types in themselves: addons, WebDAV, a Resonance server.
+ * Whether BitChord may send plain HTTP to [url].
  *
- * The manifest allows cleartext, because Android's network-security config
- * can name hosts but not address ranges, and an addon on a home server at
- * 192.168.x.x is the case that matters. So the line is drawn here instead:
- *
- *  - dev builds: any host, as before;
- *  - prod builds: only this phone (localhost, 127.0.0.1) and private-network
- *    addresses (192.168/16, 10/8, 172.16/12, 100.64/10 as Tailscale uses, IPv6
- *    unique-local), and `.local` names. Never link-local, and never a public
- *    host, where plain HTTP would put the traffic, and any addon token with
- *    it, on the open internet.
- *
- * The platform's own answer is still asked too, so a stricter policy set later
- * in the manifest is honoured.
+ * The manifest allows cleartext so the user's own Subsonic server can be
+ * reached over LAN HTTP; this policy narrows it to exactly the configured
+ * server origin (scheme, host and port). Every other cleartext URL is refused.
  */
 internal fun cleartextPermitted(url: String): Boolean {
-    val host = url.trim().toHttpUrlOrNull()?.host ?: return true
+    val host = url.trim().toHttpUrlOrNull()?.host ?: return false
     val platform = runCatching { NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host) }
-        .getOrDefault(true)
+        .getOrDefault(false)
     if (!platform) return false
-    return BuildConfig.FLAVOR == "dev" || isLocalNetworkHost(host)
+    return SubsonicConfig.cleartextAllowed(url)
 }
 
 /**

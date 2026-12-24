@@ -154,6 +154,12 @@ data class Song(
      * non-history rows (e.g. search results, library).
      */
     val feedbackToken: String? = null,
+    /** Album release MusicBrainz id, when the library knows one (OpenSubsonic). */
+    val albumMusicBrainzId: String? = null,
+    /** Subsonic cover-art id, kept separate from the authenticated URL in [thumbnailUrl]. */
+    val coverArtId: String? = null,
+    /** MIME type of the source stream/file when known (used for Cast). */
+    val streamContentType: String? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
@@ -486,6 +492,9 @@ data class ShelfItem(
      * picture the player can show. Drawn as a 16:9 card, as the web player does.
      */
     val isVideo: Boolean = false,
+    /** Release date / type from the local OpenSubsonic snapshot, when known. */
+    val releaseDate: String? = null,
+    val releaseType: String? = null,
 )
 
 /**
@@ -699,6 +708,15 @@ data class DetailPage(
      * fetched with a session; see [SubscriptionState].
      */
     val subscription: SubscriptionState? = null,
+    /** Album release date (ISO-style) and label from the local OpenSubsonic snapshot. */
+    val releaseDate: String? = null,
+    val recordLabel: String? = null,
+    /** The album artist (may differ from the track artist on compilations). */
+    val albumArtist: ArtistRef? = null,
+    /** Primary release type (album, single, ep, compilation, ...). */
+    val albumType: String? = null,
+    /** Server-side play count for this album. */
+    val albumPlayCount: Int? = null,
 )
 
 /**

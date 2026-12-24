@@ -124,12 +124,12 @@ enum class DownloadQuality(
     /** Whether a source's bit-exact file is worth keeping, or a transcode will do. */
     val keepsLossless: Boolean,
 ) {
-    STANDARD(128, "Standard", "~128 kbps Opus · fits more on the device", "~4 MB", false),
-    HIGH(Int.MAX_VALUE, "High", "Best audio on offer; source quality first", "~8 MB", false),
+    STANDARD(128, "Standard", "~128 kbps · fits more on the device", "~4 MB", false),
+    HIGH(Int.MAX_VALUE, "High", "Up to 320 kbps", "~8 MB", false),
     LOSSLESS(
         Int.MAX_VALUE,
         "Lossless",
-        "Bit-exact if a source has it, best Opus if not",
+        "Original file from your server",
         "~35 MB",
         true,
     ),
@@ -304,6 +304,22 @@ object AppSettings {
 
     /** Whether the active network charges for data. `null` while offline. */
     val meteredConnection = MutableStateFlow<Boolean?>(null)
+
+    /** Manual offline-mode switch. */
+    val offlineModeManual = MutableStateFlow(false)
+
+    /** Effective offline mode: manual or triggered by the active network. */
+    val offlineMode = MutableStateFlow(false)
+
+    /** Enter offline mode automatically when the active network is not Wi-Fi. */
+    val offlineWhenWifiDisconnected = MutableStateFlow(false)
+
+    /** Enter offline mode automatically while a VPN transport is active. */
+    val offlineWhenVpnConnected = MutableStateFlow(false)
+
+    /** Network capability snapshots kept current by [watchConnection]. */
+    val wifiConnected = MutableStateFlow(true)
+    val vpnConnected = MutableStateFlow(false)
 
     // `losslessAudio` used to live here, behind a "Prefer lossless" switch on
     // the Sources screen. It is gone: sources are asked for their best and each
@@ -1112,6 +1128,7 @@ object AppSettings {
         )
         readAll()
         watchConnection(context)
+        refreshOfflineMode()
     }
 
     /**
@@ -1269,6 +1286,10 @@ object AppSettings {
         appFont.value = runCatching {
             AppFont.valueOf(prefs.getString(KEY_APP_FONT, null) ?: AppFont.DEFAULT.name)
         }.getOrDefault(AppFont.DEFAULT)
+        offlineModeManual.value = prefs.getBoolean(KEY_OFFLINE_MODE, false)
+        offlineWhenWifiDisconnected.value = prefs.getBoolean(KEY_OFFLINE_WHEN_WIFI_DISCONNECTED, false)
+        offlineWhenVpnConnected.value = prefs.getBoolean(KEY_OFFLINE_WHEN_VPN_CONNECTED, false)
+        refreshOfflineMode()
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         autoPlayOnBluetoothConnection.value = prefs.getBoolean(KEY_AUTO_PLAY_ON_BLUETOOTH_CONNECTION, false)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
@@ -1503,9 +1524,21 @@ object AppSettings {
     private fun watchConnection(context: Context) {
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
         val refresh = {
+            val network = runCatching { manager.activeNetwork }.getOrNull()
             meteredConnection.value = runCatching {
-                if (manager.activeNetwork == null) null else manager.isActiveNetworkMetered
+                if (network == null) null else manager.isActiveNetworkMetered
             }.getOrNull()
+            val allCapabilities = runCatching {
+                manager.allNetworks.mapNotNull { manager.getNetworkCapabilities(it) }
+            }.getOrDefault(emptyList())
+            wifiConnected.value = allCapabilities.any {
+                it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+            }
+            vpnConnected.value = allCapabilities.any {
+                it.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+            }
+            com.music.bitchord.subsonic.SubsonicConfig.onConnectivityChanged(wifiConnected.value)
+            refreshOfflineMode()
         }
         refresh()
         runCatching {
@@ -1520,6 +1553,31 @@ object AppSettings {
                 },
             )
         }
+    }
+
+    fun setOfflineMode(value: Boolean) {
+        offlineModeManual.value = value
+        prefs.edit().putBoolean(KEY_OFFLINE_MODE, value).apply()
+        refreshOfflineMode()
+    }
+
+    fun setOfflineWhenWifiDisconnected(value: Boolean) {
+        offlineWhenWifiDisconnected.value = value
+        prefs.edit().putBoolean(KEY_OFFLINE_WHEN_WIFI_DISCONNECTED, value).apply()
+        refreshOfflineMode()
+    }
+
+    fun setOfflineWhenVpnConnected(value: Boolean) {
+        offlineWhenVpnConnected.value = value
+        prefs.edit().putBoolean(KEY_OFFLINE_WHEN_VPN_CONNECTED, value).apply()
+        refreshOfflineMode()
+    }
+
+    private fun refreshOfflineMode() {
+        val effective = offlineModeManual.value ||
+            (offlineWhenWifiDisconnected.value && !wifiConnected.value) ||
+            (offlineWhenVpnConnected.value && vpnConnected.value)
+        if (offlineMode.value != effective) offlineMode.value = effective
     }
 
     fun setAutoplay(value: Boolean) {
@@ -2838,6 +2896,9 @@ object AppSettings {
     private const val KEY_PROXY_PASSWORD = "proxy_password"
     private const val KEY_PINNED_PLAYLISTS = "pinned_playlists"
 
+    private const val KEY_OFFLINE_MODE = "offline_mode"
+    private const val KEY_OFFLINE_WHEN_WIFI_DISCONNECTED = "offline_when_wifi_disconnected"
+    private const val KEY_OFFLINE_WHEN_VPN_CONNECTED = "offline_when_vpn_connected"
     private const val KEY_LASTFM_ENABLED = "lastfm_enabled"
     private const val KEY_LASTFM_USERNAME = "lastfm_username"
     private const val KEY_LASTFM_SESSION_KEY = "lastfm_session_key"

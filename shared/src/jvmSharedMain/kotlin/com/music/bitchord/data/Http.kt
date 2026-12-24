@@ -177,6 +177,13 @@ object Http {
         },
     )
 
+    /**
+     * Platform policy for plain HTTP. The Android app installs a guard that
+     * permits cleartext only to the configured OpenSubsonic server origin.
+     */
+    @Volatile
+    var cleartextGuard: (String) -> Boolean = { true }
+
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -193,6 +200,13 @@ object Http {
         .proxySelector(ProxyRouter.selector)
         .proxyAuthenticator(ProxyRouter.proxyAuthenticator)
         .addInterceptor(ProxyRouter.failClosedInterceptor)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            if (request.url.scheme == "http" && !cleartextGuard(request.url.toString())) {
+                throw java.io.IOException("Cleartext HTTP is only allowed for the configured music server")
+            }
+            chain.proceed(request)
+        }
         .apply { if (USAGE_LOGGING_ENABLED) addNetworkInterceptor(usageInterceptor) }
         .build()
 

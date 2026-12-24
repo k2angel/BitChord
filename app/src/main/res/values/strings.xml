@@ -43,9 +43,9 @@
     <string name="on_device">On Device</string>
     <string name="playlists">Playlists</string>
     <string name="new_playlist">New playlist</string>
-    <string name="saved_to_youtube_music">Saved to YouTube Music</string>
-    <string name="sign_in">Sign in</string>
-    <string name="sign_out">Sign out</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
+    <string name="sign_in">Connect server</string>
+    <string name="sign_out">Disconnect server</string>
     <string name="signed_in">Signed in</string>
     <string name="not_signed_in">Not signed in</string>
     <string name="retry">Retry</string>
@@ -96,7 +96,7 @@
     <string name="artists">Artists</string>
     <string name="albums">Albums</string>
     <string name="no_album_metadata">None of these tracks say what album they are from.</string>
-    <string name="search_empty">Search millions of songs on YouTube Music.</string>
+    <string name="search_empty">Search songs, albums, artists, and playlists.</string>
     <string name="recent_searches">Recent searches</string>
     <string name="clear">Clear</string>
     <string name="search_hint">Artists, Songs, Lyrics and More</string>
@@ -124,7 +124,7 @@
     <string name="test">Test</string>
     <string name="testing">Testing…</string>
     <string name="connected">Connected</string>
-    <string name="account_integrations">Account &amp; integrations</string>
+    <string name="account_integrations">Server &amp; account</string>
     <string name="youtube_premium_audio">YouTube Premium audio</string>
     <string name="youtube_premium_audio_subtitle">I have Premium: stream the higher-quality ~256 kbps Opus instead of the standard 160 kbps</string>
     <string name="spotify">Spotify</string>
@@ -135,7 +135,7 @@
     <string name="spotify_empty_playlists">No playlists on this account</string>
     <string name="spotify_empty_tracks">This playlist has no tracks</string>
     <string name="spotify_track_unavailable">Couldn\'t find that song on YouTube Music</string>
-    <string name="account_scrobbling">Account &amp; scrobbling</string>
+    <string name="account_scrobbling">Server &amp; sync</string>
     <string name="rich_presence">Rich presence</string>
     <string name="scrobbling">Scrobbling</string>
     <string name="now_playing">Now playing</string>
@@ -578,7 +578,7 @@
     <string name="wifi_only_download_refusal">Downloads are limited to Wi-Fi. Turn that off in Settings to use mobile data.</string>
     <string name="pinned_playlist_limit">Only %1$d playlists can be pinned</string>
     <string name="downloaded_playlist">Downloaded playlist</string>
-    <string name="library_sign_in_description">Sign in to your Google account to see your liked songs, playlists, and YouTube Music history.</string>
+    <string name="library_sign_in_description">Connect your OpenSubsonic server in Settings to sync your liked songs, playlists, and history.</string>
     <string name="downloads_progress">Downloads · %1$d%%</string>
     <string name="downloads_finished">Downloads · finished</string>
     <string name="downloading_progress">Downloading · %1$d%%</string>
@@ -592,7 +592,7 @@
     <string name="nothing_to_explore">Nothing to explore right now</string>
     <string name="no_youtube_music_results">No results from YouTube Music</string>
     <string name="library_empty">Nothing in your library yet</string>
-    <string name="history_sign_in_required">Sign in to see what you have been listening to</string>
+    <string name="history_sign_in_required">Connect your server to see what you have been listening to</string>
     <string name="history_empty">Nothing played yet</string>
     <string name="no_results">No results</string>
     <string name="downloaded_playlist_empty">Nothing from this playlist remains on this device</string>
@@ -679,7 +679,7 @@
     <string name="scrobble_primary_artist_only_subtitle">Use the first artist when a track credits multiple artists</string>
     <string name="lead_with_song">Lead with the song</string>
     <string name="lead_with_song_subtitle">Puts the title on the bold line instead of the artist</string>
-    <string name="like">Like</string>
+    <string name="like">Favorite</string>
     <string name="listenbrainz_token">ListenBrainz token</string>
     <string name="listenbrainz_token_description">Paste your ListenBrainz user token to enable scrobbling.</string>
     <string name="listening_history">Listening history</string>
@@ -710,7 +710,7 @@
     <string name="quality_per_track">%1$s · %2$s per track</string>
     <string name="queued">Queued</string>
     <string name="remove">Remove</string>
-    <string name="remove_from_liked">Remove from Liked Music</string>
+    <string name="remove_from_liked">Remove from favorites</string>
     <string name="remove_from_playlist">Remove from this playlist</string>
     <string name="rename_playlist">Rename playlist</string>
     <string name="reorder_songs">Reorder songs</string>
@@ -732,7 +732,7 @@
     <string name="save_name">Save name</string>
     <string name="save_order">Save</string>
     <string name="saved_to_downloads">Saved to Downloads</string>
-    <string name="saved_to_youtube_music_account">Saved to your YouTube Music account</string>
+    <string name="saved_to_youtube_music_account">Saved to your music server</string>
     <string name="scrobble_delay">Scrobble delay</string>
     <string name="scrobble_delay_subtitle">How far into a song to scrobble it</string>
     <string name="scrobble_timing">Scrobble timing</string>
@@ -911,6 +911,8 @@
     <string name="use_all_audio_folders">Use all audio folders</string>
     <string name="use_all_audio_folders_subtitle">Remove the folder limit and scan music across the device</string>
     <string name="album">album</string>
+    <string name="record_label">Record label</string>
+    <string name="subsonic_server_settings">Server settings</string>
     <string name="artist">artist</string>
     <string name="webdav">WebDAV</string>
     <string name="webdav_subtitle">Music on your server</string>
@@ -1619,4 +1621,31 @@
     <string name="connect_addon_already">%1$s is already here</string>
     <string name="connect_addon_failed">Couldn\'t add %1$s</string>
     <string name="connect_footer">Works on the same Wi-Fi or Ethernet network, on this phone\'s hotspot, and over USB tethering. A paired PC reconnects by itself, even after a restart or an IP address change.</string>
+    <string name="release_date">Release date</string>
+    <string name="release_type_album">Album</string>
+    <string name="release_type_single">Single</string>
+    <string name="release_type_ep">EP</string>
+    <string name="release_type_compilation">Compilation</string>
+    <string name="release_type_soundtrack">Soundtrack</string>
+    <string name="release_type_live">Live</string>
+    <string name="release_type_remix">Remix</string>
+    <string name="release_type_mixtape">Mixtape</string>
+    <string name="release_type_dj_mix">DJ Mix</string>
+    <string name="release_type_other">Release</string>
+    <string name="overview">Overview</string>
+    <string name="album_type">Album type</string>
+    <string name="play_count">Play count</string>
+    <string name="singles_eps">Singles &amp; EPs</string>
+    <string name="song_info_genre">Genre</string>
+    <string name="song_info_track">Track</string>
+    <string name="song_info_duration">Duration</string>
+    <string name="song_info_format">Format</string>
+    <string name="song_info_musicbrainz">MusicBrainz ID</string>
+    <string name="sync_minutes_ago">Synced %1$d min ago</string>
+    <string name="offline_mode">Offline mode</string>
+    <string name="offline_mode_subtitle">Show only downloaded albums and songs</string>
+    <string name="offline_when_wifi_disconnected">Offline when Wi-Fi is disconnected</string>
+    <string name="offline_when_wifi_disconnected_subtitle">Automatically switch to offline mode without Wi-Fi</string>
+    <string name="offline_when_vpn_connected">Offline when VPN is connected</string>
+    <string name="offline_when_vpn_connected_subtitle">Automatically switch to offline mode while a VPN is active</string>
 </resources>

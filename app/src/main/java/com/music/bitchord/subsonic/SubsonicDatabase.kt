@@ -1,0 +1,546 @@
+package com.music.bitchord.subsonic
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+data class SubSongRow(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String?,
+    val album: String,
+    val albumId: String?,
+    val coverArt: String?,
+    val durationSec: Int,
+    val track: Int,
+    val disc: Int,
+    val year: Int,
+    val genre: String,
+    val suffix: String,
+    val bitRate: Int,
+    val size: Long,
+    val contentType: String,
+    val musicBrainzId: String?,
+    val albumMusicBrainzId: String?,
+    val starred: Boolean,
+    val playCount: Int,
+    val created: String?,
+    val path: String?,
+    val played: String?,
+    val comment: String = "",
+)
+
+data class SubAlbumRow(
+    val id: String,
+    val name: String,
+    val artist: String,
+    val artistId: String?,
+    val coverArt: String?,
+    val musicBrainzId: String?,
+    val year: Int,
+    val genre: String,
+    val songCount: Int,
+    val duration: Int,
+    val created: String?,
+    val starred: Boolean,
+    val releaseDate: String? = null,
+    val label: String? = null,
+    val releaseTypes: String = "",
+    val playCount: Int = 0,
+)
+
+data class SubArtistRow(
+    val id: String,
+    val name: String,
+    val sortName: String,
+    val coverArt: String?,
+    val musicBrainzId: String?,
+    val albumCount: Int,
+    val starred: Boolean,
+    val biography: String? = null,
+)
+
+data class SubPlaylistRow(
+    val id: String,
+    val name: String,
+    val comment: String,
+    val owner: String,
+    val public: Boolean,
+    val songCount: Int,
+    val duration: Int,
+    val coverArt: String?,
+    val created: String?,
+    val changed: String?,
+)
+
+/** Local SQLite snapshot of the Subsonic library, with generation-based atomic sync. */
+class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
+
+    private val lock = ReentrantLock()
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        db.execSQL(
+            """CREATE TABLE songs(
+                generation INTEGER NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL,
+                artist TEXT NOT NULL, artistId TEXT, album TEXT NOT NULL, albumId TEXT,
+                coverArt TEXT, duration INTEGER NOT NULL, track INTEGER NOT NULL,
+                disc INTEGER NOT NULL, year INTEGER NOT NULL, genre TEXT NOT NULL,
+                suffix TEXT NOT NULL, bitRate INTEGER NOT NULL, size INTEGER NOT NULL,
+                contentType TEXT NOT NULL, musicBrainzId TEXT, albumMusicBrainzId TEXT,
+                starred INTEGER NOT NULL DEFAULT 0, playCount INTEGER NOT NULL DEFAULT 0,
+                created TEXT, path TEXT, played TEXT, comment TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY(generation, id))""",
+        )
+        db.execSQL(
+            """CREATE TABLE albums(
+                generation INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+                artist TEXT NOT NULL, artistId TEXT, coverArt TEXT, musicBrainzId TEXT,
+                year INTEGER NOT NULL, genre TEXT NOT NULL, songCount INTEGER NOT NULL,
+                duration INTEGER NOT NULL, created TEXT, starred INTEGER NOT NULL DEFAULT 0,
+                releaseDate TEXT, label TEXT, releaseTypes TEXT NOT NULL DEFAULT '',
+                playCount INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(generation, id))""",
+        )
+        db.execSQL(
+            """CREATE TABLE artists(
+                generation INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+                sortName TEXT NOT NULL, coverArt TEXT, musicBrainzId TEXT,
+                albumCount INTEGER NOT NULL, starred INTEGER NOT NULL DEFAULT 0,
+                biography TEXT,
+                PRIMARY KEY(generation, id))""",
+        )
+        db.execSQL(
+            """CREATE TABLE playlists(
+                generation INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
+                comment TEXT NOT NULL, owner TEXT NOT NULL, public INTEGER NOT NULL,
+                songCount INTEGER NOT NULL, duration INTEGER NOT NULL, coverArt TEXT,
+                created TEXT, changed TEXT, PRIMARY KEY(generation, id))""",
+        )
+        db.execSQL(
+            """CREATE TABLE playlist_songs(
+                generation INTEGER NOT NULL, playlistId TEXT NOT NULL,
+                position INTEGER NOT NULL, songId TEXT NOT NULL,
+                PRIMARY KEY(generation, playlistId, position))""",
+        )
+        db.execSQL("CREATE INDEX idx_songs_gen_album ON songs(generation, albumId)")
+        db.execSQL("CREATE INDEX idx_songs_gen_artist ON songs(generation, artistId)")
+        db.execSQL("CREATE INDEX idx_songs_gen_genre ON songs(generation, genre)")
+        db.execSQL("CREATE INDEX idx_albums_gen_artist ON albums(generation, artistId)")
+        db.execSQL("CREATE INDEX idx_playlist_songs_gen ON playlist_songs(generation, playlistId, position)")
+        db.execSQL("INSERT OR REPLACE INTO meta(key, value) VALUES('active_generation', '0')")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // Keep the existing snapshot; these columns fill in on the next sync.
+            db.execSQL("ALTER TABLE albums ADD COLUMN releaseDate TEXT")
+            db.execSQL("ALTER TABLE albums ADD COLUMN label TEXT")
+            db.execSQL("ALTER TABLE albums ADD COLUMN releaseTypes TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE artists ADD COLUMN biography TEXT")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE albums ADD COLUMN playCount INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE songs ADD COLUMN comment TEXT NOT NULL DEFAULT ''")
+        }
+        if (oldVersion >= 4) {
+            listOf("playlist_songs", "playlists", "artists", "albums", "songs", "meta").forEach {
+                db.execSQL("DROP TABLE IF EXISTS $it")
+            }
+            onCreate(db)
+        }
+    }
+
+    fun activeGeneration(): Long = lock.withLock {
+        readableDatabase.rawQuery("SELECT value FROM meta WHERE key='active_generation'", null).use { c ->
+            if (c.moveToFirst()) c.getString(0).toLongOrNull() ?: 0L else 0L
+        }
+    }
+
+    fun hasSnapshot(): Boolean = activeGeneration() > 0L
+
+    fun snapshotServer(): String = lock.withLock {
+        readableDatabase.rawQuery("SELECT value FROM meta WHERE key='server'", null).use { c ->
+            if (c.moveToFirst()) c.getString(0).orEmpty() else ""
+        }
+    }
+
+    fun clearSnapshot() {
+        lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                listOf("playlist_songs", "playlists", "artists", "albums", "songs").forEach { table ->
+                    db.delete(table, null, null)
+                }
+                db.execSQL("INSERT OR REPLACE INTO meta(key, value) VALUES('active_generation','0')")
+                db.execSQL("INSERT OR REPLACE INTO meta(key, value) VALUES('last_sync','0')")
+                db.execSQL("INSERT OR REPLACE INTO meta(key, value) VALUES('server','')")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun lastSyncAt(): Long = lock.withLock {
+        readableDatabase.rawQuery("SELECT value FROM meta WHERE key='last_sync'", null).use { c ->
+            if (c.moveToFirst()) c.getString(0).toLongOrNull() ?: 0L else 0L
+        }
+    }
+
+    fun markPlayed(songId: String, playedIso: String) {
+        val gen = activeGeneration()
+        if (gen <= 0L) return
+        lock.withLock {
+            writableDatabase.execSQL(
+                "UPDATE songs SET played=? WHERE generation=? AND id=?",
+                arrayOf(playedIso, gen.toString(), songId),
+            )
+        }
+    }
+
+    fun nextGeneration(): Long {
+        val next = System.currentTimeMillis()
+        return if (next <= activeGeneration()) activeGeneration() + 1 else next
+    }
+
+    fun stageStart(generation: Long) {
+        lock.withLock {
+            writableDatabase.delete("playlist_songs", "generation=?", arrayOf(generation.toString()))
+            listOf("playlists", "artists", "albums", "songs").forEach { table ->
+                writableDatabase.delete(table, "generation=?", arrayOf(generation.toString()))
+            }
+        }
+    }
+
+    fun stageBatch(generation: Long, block: (SQLiteDatabase) -> Unit) {
+        lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                block(db)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun insertSongs(db: SQLiteDatabase, generation: Long, rows: List<SubSongRow>, replace: Boolean = true) {
+        if (rows.isEmpty()) return
+        val sql = """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO songs(
+            generation,id,title,artist,artistId,album,albumId,coverArt,duration,track,disc,
+            year,genre,suffix,bitRate,size,contentType,musicBrainzId,albumMusicBrainzId,
+            starred,playCount,created,path,played
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+        val stmt = db.compileStatement(sql)
+        try {
+            rows.forEach { r ->
+                stmt.clearBindings()
+                stmt.bindLong(1, generation)
+                stmt.bindString(2, r.id)
+                stmt.bindString(3, r.title)
+                stmt.bindString(4, r.artist)
+                bindNullable(stmt, 5, r.artistId)
+                stmt.bindString(6, r.album)
+                bindNullable(stmt, 7, r.albumId)
+                bindNullable(stmt, 8, r.coverArt)
+                stmt.bindLong(9, r.durationSec.toLong())
+                stmt.bindLong(10, r.track.toLong())
+                stmt.bindLong(11, r.disc.toLong())
+                stmt.bindLong(12, r.year.toLong())
+                stmt.bindString(13, r.genre)
+                stmt.bindString(14, r.suffix)
+                stmt.bindLong(15, r.bitRate.toLong())
+                stmt.bindLong(16, r.size)
+                stmt.bindString(17, r.contentType)
+                bindNullable(stmt, 18, r.musicBrainzId)
+                bindNullable(stmt, 19, r.albumMusicBrainzId)
+                stmt.bindLong(20, if (r.starred) 1 else 0)
+                stmt.bindLong(21, r.playCount.toLong())
+                bindNullable(stmt, 22, r.created)
+                bindNullable(stmt, 23, r.path)
+                bindNullable(stmt, 24, r.played)
+                stmt.bindString(25, r.comment)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
+
+    fun insertAlbums(db: SQLiteDatabase, generation: Long, rows: List<SubAlbumRow>, replace: Boolean = true) {
+        if (rows.isEmpty()) return
+        val stmt = db.compileStatement(
+            """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO albums(
+                generation,id,name,artist,artistId,coverArt,musicBrainzId,year,genre,
+                songCount,duration,created,starred,releaseDate,label,releaseTypes,playCount)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        )
+        try {
+            rows.forEach { r ->
+                stmt.clearBindings()
+                stmt.bindLong(1, generation)
+                stmt.bindString(2, r.id)
+                stmt.bindString(3, r.name)
+                stmt.bindString(4, r.artist)
+                bindNullable(stmt, 5, r.artistId)
+                bindNullable(stmt, 6, r.coverArt)
+                bindNullable(stmt, 7, r.musicBrainzId)
+                stmt.bindLong(8, r.year.toLong())
+                stmt.bindString(9, r.genre)
+                stmt.bindLong(10, r.songCount.toLong())
+                stmt.bindLong(11, r.duration.toLong())
+                bindNullable(stmt, 12, r.created)
+                stmt.bindLong(13, if (r.starred) 1 else 0)
+                bindNullable(stmt, 14, r.releaseDate)
+                bindNullable(stmt, 15, r.label)
+                stmt.bindString(16, r.releaseTypes)
+                stmt.bindLong(17, r.playCount.toLong())
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
+
+    fun insertArtists(db: SQLiteDatabase, generation: Long, rows: List<SubArtistRow>, replace: Boolean = true) {
+        if (rows.isEmpty()) return
+        val stmt = db.compileStatement(
+            """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO artists(
+                generation,id,name,sortName,coverArt,musicBrainzId,albumCount,starred,biography)
+                VALUES(?,?,?,?,?,?,?,?,?)""",
+        )
+        try {
+            rows.forEach { r ->
+                stmt.clearBindings()
+                stmt.bindLong(1, generation)
+                stmt.bindString(2, r.id)
+                stmt.bindString(3, r.name)
+                stmt.bindString(4, r.sortName)
+                bindNullable(stmt, 5, r.coverArt)
+                bindNullable(stmt, 6, r.musicBrainzId)
+                stmt.bindLong(7, r.albumCount.toLong())
+                stmt.bindLong(8, if (r.starred) 1 else 0)
+                bindNullable(stmt, 9, r.biography)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
+
+    fun insertPlaylists(db: SQLiteDatabase, generation: Long, rows: List<SubPlaylistRow>) {
+        if (rows.isEmpty()) return
+        val stmt = db.compileStatement(
+            """INSERT OR REPLACE INTO playlists(
+                generation,id,name,comment,owner,public,songCount,duration,coverArt,created,changed)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        )
+        try {
+            rows.forEach { r ->
+                stmt.clearBindings()
+                stmt.bindLong(1, generation)
+                stmt.bindString(2, r.id)
+                stmt.bindString(3, r.name)
+                stmt.bindString(4, r.comment)
+                stmt.bindString(5, r.owner)
+                stmt.bindLong(6, if (r.public) 1 else 0)
+                stmt.bindLong(7, r.songCount.toLong())
+                stmt.bindLong(8, r.duration.toLong())
+                bindNullable(stmt, 9, r.coverArt)
+                bindNullable(stmt, 10, r.created)
+                bindNullable(stmt, 11, r.changed)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
+
+    fun insertPlaylistSongs(db: SQLiteDatabase, generation: Long, playlistId: String, songIds: List<String>) {
+        db.delete("playlist_songs", "generation=? AND playlistId=?", arrayOf(generation.toString(), playlistId))
+        if (songIds.isEmpty()) return
+        val stmt = db.compileStatement(
+            "INSERT OR REPLACE INTO playlist_songs(generation,playlistId,position,songId) VALUES(?,?,?,?)",
+        )
+        try {
+            songIds.forEachIndexed { index, songId ->
+                stmt.clearBindings()
+                stmt.bindLong(1, generation)
+                stmt.bindString(2, playlistId)
+                stmt.bindLong(3, index.toLong())
+                stmt.bindString(4, songId)
+                stmt.executeInsert()
+            }
+        } finally {
+            stmt.close()
+        }
+    }
+
+    fun markStarred(generation: Long, songIds: Set<String>, albumIds: Set<String>, artistIds: Set<String>) {
+        stageBatch(generation) { db ->
+            songIds.forEach { id ->
+                db.execSQL("UPDATE songs SET starred=1 WHERE generation=? AND id=?", arrayOf(generation.toString(), id))
+            }
+            albumIds.forEach { id ->
+                db.execSQL("UPDATE albums SET starred=1 WHERE generation=? AND id=?", arrayOf(generation.toString(), id))
+            }
+            artistIds.forEach { id ->
+                db.execSQL("UPDATE artists SET starred=1 WHERE generation=? AND id=?", arrayOf(generation.toString(), id))
+            }
+        }
+    }
+
+    fun commitGeneration(generation: Long, serverUrl: String) {
+        lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val values = ContentValues().apply {
+                    put("key", "active_generation")
+                    put("value", generation.toString())
+                }
+                db.insertWithOnConflict("meta", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                val last = ContentValues().apply {
+                    put("key", "last_sync")
+                    put("value", System.currentTimeMillis().toString())
+                }
+                db.insertWithOnConflict("meta", null, last, SQLiteDatabase.CONFLICT_REPLACE)
+                val server = ContentValues().apply {
+                    put("key", "server")
+                    put("value", serverUrl)
+                }
+                db.insertWithOnConflict("meta", null, server, SQLiteDatabase.CONFLICT_REPLACE)
+                listOf("playlist_songs", "playlists", "artists", "albums", "songs").forEach { table ->
+                    db.delete(table, "generation<>?", arrayOf(generation.toString()))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun abortGeneration(generation: Long) {
+        lock.withLock {
+            val db = writableDatabase
+            listOf("playlist_songs", "playlists", "artists", "albums", "songs").forEach { table ->
+                db.delete(table, "generation=?", arrayOf(generation.toString()))
+            }
+        }
+    }
+
+    private fun readableGeneration(): Long =
+        if (SubsonicConfig.isConfigured && snapshotServer() == SubsonicConfig.baseUrl) activeGeneration() else 0L
+
+    fun <T> read(block: (SQLiteDatabase, Long) -> T): T = lock.withLock {
+        val gen = readableGeneration()
+        block(readableDatabase, gen)
+    }
+
+    fun <T> write(block: (SQLiteDatabase, Long) -> T): T = lock.withLock {
+        val db = writableDatabase
+        val gen = readableGeneration()
+        db.beginTransaction()
+        try {
+            val result = block(db, gen)
+            db.setTransactionSuccessful()
+            result
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun bindNullable(stmt: android.database.sqlite.SQLiteStatement, index: Int, value: String?) {
+        if (value == null) stmt.bindNull(index) else stmt.bindString(index, value)
+    }
+
+    companion object {
+        private const val NAME = "subsonic_library.db"
+        private const val VERSION = 4
+    }
+}
+
+internal fun Cursor.toSongRow(): SubSongRow = SubSongRow(
+    id = getString(getColumnIndexOrThrow("id")),
+    title = getString(getColumnIndexOrThrow("title")),
+    artist = getString(getColumnIndexOrThrow("artist")),
+    artistId = getStringOrNull("artistId"),
+    album = getString(getColumnIndexOrThrow("album")),
+    albumId = getStringOrNull("albumId"),
+    coverArt = getStringOrNull("coverArt"),
+    durationSec = getInt(getColumnIndexOrThrow("duration")),
+    track = getInt(getColumnIndexOrThrow("track")),
+    disc = getInt(getColumnIndexOrThrow("disc")),
+    year = getInt(getColumnIndexOrThrow("year")),
+    genre = getString(getColumnIndexOrThrow("genre")),
+    suffix = getString(getColumnIndexOrThrow("suffix")),
+    bitRate = getInt(getColumnIndexOrThrow("bitRate")),
+    size = getLong(getColumnIndexOrThrow("size")),
+    contentType = getString(getColumnIndexOrThrow("contentType")),
+    musicBrainzId = getStringOrNull("musicBrainzId"),
+    albumMusicBrainzId = getStringOrNull("albumMusicBrainzId"),
+    starred = getInt(getColumnIndexOrThrow("starred")) != 0,
+    playCount = getInt(getColumnIndexOrThrow("playCount")),
+    created = getStringOrNull("created"),
+    path = getStringOrNull("path"),
+    played = getStringOrNull("played"),
+    comment = getStringOrNull("comment").orEmpty(),
+)
+
+internal fun Cursor.toAlbumRow(): SubAlbumRow = SubAlbumRow(
+    id = getString(getColumnIndexOrThrow("id")),
+    name = getString(getColumnIndexOrThrow("name")),
+    artist = getString(getColumnIndexOrThrow("artist")),
+    artistId = getStringOrNull("artistId"),
+    coverArt = getStringOrNull("coverArt"),
+    musicBrainzId = getStringOrNull("musicBrainzId"),
+    year = getInt(getColumnIndexOrThrow("year")),
+    genre = getString(getColumnIndexOrThrow("genre")),
+    songCount = getInt(getColumnIndexOrThrow("songCount")),
+    duration = getInt(getColumnIndexOrThrow("duration")),
+    created = getStringOrNull("created"),
+    starred = getInt(getColumnIndexOrThrow("starred")) != 0,
+    releaseDate = getStringOrNull("releaseDate"),
+    label = getStringOrNull("label"),
+    releaseTypes = getStringOrNull("releaseTypes").orEmpty(),
+    playCount = getInt(getColumnIndexOrThrow("playCount")),
+)
+
+internal fun Cursor.toArtistRow(): SubArtistRow = SubArtistRow(
+    id = getString(getColumnIndexOrThrow("id")),
+    name = getString(getColumnIndexOrThrow("name")),
+    sortName = getString(getColumnIndexOrThrow("sortName")),
+    coverArt = getStringOrNull("coverArt"),
+    musicBrainzId = getStringOrNull("musicBrainzId"),
+    albumCount = getInt(getColumnIndexOrThrow("albumCount")),
+    starred = getInt(getColumnIndexOrThrow("starred")) != 0,
+    biography = getStringOrNull("biography"),
+)
+
+internal fun Cursor.toPlaylistRow(): SubPlaylistRow = SubPlaylistRow(
+    id = getString(getColumnIndexOrThrow("id")),
+    name = getString(getColumnIndexOrThrow("name")),
+    comment = getString(getColumnIndexOrThrow("comment")),
+    owner = getString(getColumnIndexOrThrow("owner")),
+    public = getInt(getColumnIndexOrThrow("public")) != 0,
+    songCount = getInt(getColumnIndexOrThrow("songCount")),
+    duration = getInt(getColumnIndexOrThrow("duration")),
+    coverArt = getStringOrNull("coverArt"),
+    created = getStringOrNull("created"),
+    changed = getStringOrNull("changed"),
+)
+
+internal fun Cursor.getStringOrNull(column: String): String? {
+    val index = getColumnIndexOrThrow(column)
+    return if (isNull(index)) null else getString(index)
+}

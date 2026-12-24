@@ -18,6 +18,6 @@ object SignedIn {
 
     fun state(context: Context): MutableStateFlow<Boolean> =
         state ?: synchronized(this) {
-            state ?: MutableStateFlow(AuthStore(context.applicationContext).isSignedIn).also { state = it }
+            state ?: MutableStateFlow(com.music.bitchord.subsonic.SubsonicConfig.isConfiguredNow()).also { state = it }
         }
 }

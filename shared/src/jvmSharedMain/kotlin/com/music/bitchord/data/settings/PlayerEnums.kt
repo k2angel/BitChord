@@ -20,10 +20,10 @@ enum class AudioQuality(
     val detail: String,
     val hourly: String,
 ) {
-    LOW(64, "Low", "~64 kbps · smallest download", "29 MB/hr"),
-    MEDIUM(Int.MAX_VALUE, "Medium", "Best available · ~171 kbps Opus", "77 MB/hr"),
-    HIGH(Int.MAX_VALUE, "High", "JioSaavn up to 320kbps, YouTube fallback", "144 MB/hr"),
-    LOSSLESS(Int.MAX_VALUE, "Lossless", "Your addons + JioSaavn, bit-exact where available", "300+ MB/hr"),
+    LOW(64, "Low", "Capped at 64 kbps", "29 MB/hr"),
+    MEDIUM(Int.MAX_VALUE, "Medium", "Capped at 192 kbps", "86 MB/hr"),
+    HIGH(Int.MAX_VALUE, "High", "Capped at 320 kbps", "144 MB/hr"),
+    LOSSLESS(Int.MAX_VALUE, "Lossless", "Original file from your server", "300+ MB/hr"),
     ;
 }
 
