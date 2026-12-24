@@ -67,37 +67,12 @@ object ArtistSignatureRepository {
     }
 
     /** Effective base, or null when the provider is off/unconfigured. */
-    fun effectiveBaseUrl(enabled: Boolean, baseUrl: String): String? {
-        if (!enabled) return null
-        val base = normalizeBaseUrl(baseUrl)
-        return base.takeIf { isValidBaseUrl(it) }
-    }
+    fun effectiveBaseUrl(enabled: Boolean, baseUrl: String): String? = null
 
-    fun cached(artistName: String, baseUrl: String?): ArtistSignature? {
-        if (baseUrl.isNullOrEmpty()) return null
-        val key = cacheKey(artistName, baseUrl) ?: return null
-        return synchronized(cache) { cache[key] }?.signature
-    }
+    fun cached(artistName: String, baseUrl: String?): ArtistSignature? = null
 
     /** The best signature for [artistName], or null. Never throws. */
-    suspend fun signatureFor(artistName: String, baseUrl: String?): ArtistSignature? {
-        if (baseUrl.isNullOrEmpty()) return null
-        val key = cacheKey(artistName, baseUrl) ?: return null
-        synchronized(cache) { cache[key] }?.let {
-            Log.d(TAG, "cache hit for $artistName: ${it.signature?.imageUrl}")
-            return it.signature
-        }
-
-        val entry = withContext(Dispatchers.IO) {
-            runCatching { lookup(artistName, baseUrl) }
-                .onFailure { Log.d(TAG, "lookup failed for $artistName: $it") }
-                .getOrNull()
-        } ?: return null
-        Log.d(TAG, "settled for $artistName: ${entry.signature?.imageUrl}")
-        synchronized(cache) { cache[key] = entry }
-        _updates.value++
-        return entry.signature
-    }
+    suspend fun signatureFor(artistName: String, baseUrl: String?): ArtistSignature? = null
 
     /** Forgets everything, e.g. after the base URL changes. */
     fun clear() {

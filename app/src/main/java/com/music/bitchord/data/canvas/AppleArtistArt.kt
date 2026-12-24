@@ -92,8 +92,7 @@ object AppleArtistArtRepository {
      * nothing, which is the same thing to a caller that is only deciding what
      * to draw first.
      */
-    fun cached(browseId: String): AppleArtistArt? =
-        synchronized(cache) { cache[browseId] }?.art
+    fun cached(browseId: String): AppleArtistArt? = null
 
     /**
      * The header art for the YouTube artist [browseId], billed as [artistName],
@@ -107,6 +106,9 @@ object AppleArtistArtRepository {
         artistName: String,
         catalogue: suspend () -> Collection<String>,
     ): AppleArtistArt? {
+        // External artist information/artwork fetching is disabled.
+        return null
+        @Suppress("UNREACHABLE_CODE")
         val key = artistName.normalized()
         if (key.isEmpty()) return null
         synchronized(cache) { cache[browseId] }?.let { return it.art }
