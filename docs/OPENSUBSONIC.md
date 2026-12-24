@@ -27,18 +27,22 @@ Music / Innertube is not used as a catalog.
     `playlist_songs`. Every row carries a `generation`; sync writes into a staging
     generation. `meta.active_generation` and `meta.server` track the active generation
     and target server.
-  - Schema version is 4. v1→v2: album `releaseDate` / `label` / `releaseTypes` and
-    artist `biography`. v3: album `playCount`. v4: songs `comment`.
+  - Schema version is 5. v1→v2: album `releaseDate` / `label` / `releaseTypes` and
+    artist `biography`. v3: album `playCount`. v4: songs `comment`. v5:
+    `songs.artistCredits` and `albums.artistCredits` (JSON encoded OpenSubsonic
+    `artists` arrays) added in place, preserving the existing snapshot.
   - `readableGeneration()` returns 0 if the configured server does not match the
     snapshot's server.
 - `app/src/main/java/com/music/bitchord/subsonic/SubsonicSync.kt`
   - Manual sync. Full scan of `search3` with an empty query in 1000-item pages for
     artists, albums, and songs.
   - Albums: `releaseDate`, `originalReleaseDate`, `recordLabels`, `releaseTypes`,
-    `playCount`; missing MBIDs are filled via `getAlbumInfo2`.
+    `playCount`, and the `artists` array (stored as `artistCredits`); missing
+    MBIDs are filled via `getAlbumInfo2`.
   - Artists: `biography` / MBID via `getArtistInfo2`.
   - Songs: main fields from `search3`; only rows with empty artist / duration /
-    contentType are filled via `getSong`; `comment` is also saved.
+    contentType are filled via `getSong`; `comment` and the `artists` array
+    (`artistCredits`) are also saved.
   - Playlists: `getPlaylists` → `getPlaylist` with entries.
   - Only on success does `commitGeneration` switch generations and delete the old one;
     failure or cancellation discards the staging data.
