@@ -184,9 +184,9 @@
     <string name="recent_searches">Senaste sökningar</string>
     <string name="replay_subtitle">Dina topplåtar, artister, album och genrer</string>
     <string name="retry">Försök igen</string>
-    <string name="saved_to_youtube_music">Sparad i YouTube Music</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">Sök</string>
-    <string name="search_empty">Sök bland miljontals låtar på YouTube Music.</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">Artister, låtar, låttexter och mer</string>
     <string name="search_library_empty">Sök bland låtarna i din mapp Lokal musik.</string>
     <string name="search_library_hint">Låtar, artister och album</string>

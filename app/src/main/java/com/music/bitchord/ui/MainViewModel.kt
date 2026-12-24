@@ -437,7 +437,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // dropped as a duplicate, and leave the track marked as being looked up
         // by nobody — which is what left a paused track loading for ever, since
         // pausing is when the duration is most likely to arrive a frame late.
-        if (localUri == null && durationMs <= 0L) return
+        if (localUri == null && durationMs <= 0L &&
+            !com.music.bitchord.subsonic.SubsonicConfig.isConfigured
+        ) return
         lyricsFor = key
         lyricsGeneration += 1
         val generation = lyricsGeneration
@@ -451,7 +453,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lyrics.value = null
         _lyricsSource.value = null
         lyricsJob?.cancel()
-        if (sources.isEmpty()) {
+        val subsonicConfigured = com.music.bitchord.subsonic.SubsonicConfig.isConfigured
+        if (sources.isEmpty() && !subsonicConfigured) {
             // Switched off, or every source unticked. Nothing to look up, and
             // nothing to say about it — the player drops the lyric strip
             // rather than reporting a track with no lyrics.
@@ -460,25 +463,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         _lyricsChecked.value = false
         lyricsJob = viewModelScope.launch {
-            // The file first, and without the duration gate below: a length is
-            // only needed to *match* a track against a stranger's database, and
-            // nothing is being matched here — these lyrics were written into
-            // this exact file, for this exact recording.
-            // Plain words from the file: shown at once, but they only stand in
-            // until a source answers with timing. Most taggers store lyrics
-            // untimed (an MP3's USLT nearly always is), and ending the lookup
-            // on them would cost every such file the synced lyrics it got
-            // before the file's own words were read at all.
-            var embeddedPlain: List<LyricLine>? = null
+            // 1. The configured server's lyrics always win when it has them.
+            val serverLyrics = if (subsonicConfigured) {
+                com.music.bitchord.subsonic.SubsonicLyrics.lyrics(videoId)
+            } else null
+            if (serverLyrics != null) {
+                _lyrics.value = serverLyrics
+                _lyricsSource.value = null
+                _lyricsChecked.value = true
+                return@launch
+            }
+            // 2. A downloaded file's own embedded lyrics come next.
             if (localUri != null) {
                 EmbeddedLyrics.forUri(getApplication(), localUri)?.let { embedded ->
                     _lyrics.value = embedded
-                    // No source to name: what the file records is the lyrics,
-                    // not which of the eight services they came from months ago.
                     _lyricsSource.value = null
                     _lyricsChecked.value = true
-                    if (EmbeddedLyrics.isSynced(embedded)) return@launch
-                    embeddedPlain = embedded
+                    return@launch
                 }
             }
             if (durationMs <= 0L) {
@@ -486,6 +487,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 lyricsFor = null
                 return@launch
             }
+            // 3. External providers (and translation) are the last resort.
             val found = LyricsRepository.lyrics(
                 videoId, title, artist, durationMs, album, sources,
                 AppSettings.lyricsSourceOrder.value, AppSettings.prioritizeSyllableSync.value,
@@ -496,17 +498,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 onSourceCancelled = { source -> providerCancelled(generation, source) },
             )
             val picked = selectedLyricsSource?.let(lyricsProviderResults::get)
-            // The file's own words beat a stranger's untimed copy; only timing,
-            // or a provider the listener picked by hand, displaces them.
-            val selected = picked
-                ?: found?.takeIf { embeddedPlain == null || EmbeddedLyrics.isSynced(it.lines) }
-            if (selected == null && embeddedPlain != null) {
-                _lyrics.value = embeddedPlain
-                _lyricsSource.value = null
-            } else {
-                _lyrics.value = selected?.lines
-                _lyricsSource.value = selected?.source
-            }
+            val selected = picked ?: found
+            _lyrics.value = selected?.lines
+            _lyricsSource.value = selected?.source
             _lyricsChecked.value = true
         }
     }
@@ -1262,7 +1256,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
         viewModelScope.launch {
-            if (authStore.isSignedIn) {
+            if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
                 val batches = playlistImportBatches(videoIds)
                 YtMusicRepository.createPlaylist(
                     title = name,
@@ -1297,13 +1291,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         onResult?.invoke(created.browseId, created.title, false)
                     },
                     onFailure = {
-                        val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                        onResult?.invoke(local.browseId, local.title, true)
+                        onResult?.invoke(null, name, false)
                     },
                 )
             } else {
-                val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                onResult?.invoke(local.browseId, local.title, true)
+                onResult?.invoke(null, name, false)
             }
         }
     }
@@ -1622,6 +1614,47 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         startSearchPipeline()
         startSuggestPipeline()
         startTypeaheadMediaPipeline()
+        _signedIn.value = com.music.bitchord.subsonic.SubsonicConfig.isConfigured
+        // The snapshot can be switched on later by onboarding/settings, so keep
+        // the signed-in flow and the loaded feeds in step with the config.
+        viewModelScope.launch {
+            com.music.bitchord.subsonic.SubsonicConfig.configured.collect { configured ->
+                val was = _signedIn.value
+                _signedIn.value = configured
+                if (configured && !was) {
+                    loadHome()
+                    loadLibrary()
+                    loadAccount()
+                    loadPlaylists()
+                }
+            }
+        }
+        viewModelScope.launch {
+            var lastSync = com.music.bitchord.subsonic.SubsonicSync.progress.value.lastSuccessAt
+            com.music.bitchord.subsonic.SubsonicSync.progress.collect { p ->
+                if (!p.running && p.lastSuccessAt > lastSync) {
+                    lastSync = p.lastSuccessAt
+                    loadHome()
+                    loadLibrary()
+                    loadAccount()
+                    loadPlaylists()
+                    if (exploreRequested) loadExplore()
+                    if (mixesRequested) loadMixes()
+                    libraryStale = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            AppSettings.offlineMode.drop(1).collect {
+                loadHome()
+                if (_signedIn.value) {
+                    loadLibrary()
+                    loadPlaylists()
+                }
+                if (exploreRequested) loadExplore()
+                if (mixesRequested) loadMixes()
+            }
+        }
         loadHome()
         // Explore waits for its tab (see [onExploreShown]): its category list
         // and the dozen-odd artwork browses after it went out at launch with
@@ -1677,8 +1710,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // A leftover APK only means "Install Now" for the session that
             // downloaded it — see AppUpdateChecker.clearCache.
-            AppUpdateChecker.clearCache(getApplication())
-            AppUpdateChecker.check()
+            // The external update checker is intentionally disabled.
         }
     }
 
@@ -1720,6 +1752,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadAccount() {
         val identity = listenerKey()
+        if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+            viewModelScope.launch {
+                _account.value = YtMusicRepository.account().getOrNull()
+            }
+            return
+        }
         viewModelScope.launch {
             val account = YtMusicRepository.account().getOrNull()
             if (identity != listenerKey()) return@launch
@@ -1969,51 +2007,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * makes no requests for it at all. [rebuild] builds one regardless.
      */
     private fun loadTopPicks(identity: String?, rebuild: Boolean) {
+        // The catalogue is the user's local OpenSubsonic snapshot; the old
+        // YouTube/Apple-artist Top Picks feed and its external artwork are gone.
         topPicksJob?.cancel()
-        val file = File(getApplication<Application>().filesDir, TOP_PICKS_FILE)
-        val slot = topPicksSlot()
-        topPicksJob = viewModelScope.launch {
-            val stored = withContext(Dispatchers.IO) {
-                runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()?.let(TopPicks::decode)
-            }?.takeIf { it.listener == identity && it.picks.isNotEmpty() }
-            stored?.let { AppleArtistPhotos.seed(it.photos) }
-            if (stored != null) {
-                _topPicks.value = stored.picks
-                topPicksSlotShown = stored.day
-            } else if (!rebuild) {
-                _topPicks.value = null
-            }
-            if (!rebuild && stored?.day == slot) {
-                _topPicksLoading.value = false
-                return@launch
-            }
-            _topPicksLoading.value = _topPicks.value == null
-            val built = buildTopPicks(stored)
-            if (identity != listenerKey()) return@launch
-            _topPicksLoading.value = false
-            if (built == null || built.picks.isEmpty()) {
-                if (_topPicks.value == null) _topPicks.value = emptyList()
-                return@launch
-            }
-            _topPicks.value = built.picks
-            topPicksSlotShown = slot
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    file.writeText(
-                        TopPicks.encode(
-                            TopPicks.Stored(
-                                listener = identity,
-                                day = slot,
-                                picks = built.picks,
-                                photos = AppleArtistPhotos.snapshot(),
-                                affinity = built.affinity,
-                                recent = built.recent,
-                            ),
-                        ),
-                    )
-                }
-            }
-        }
+        _topPicks.value = emptyList()
+        _topPicksLoading.value = false
     }
 
     /** The hour the row on screen was built in, e.g. `2026-10-21T15`. */
@@ -2971,9 +2969,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ?: BrowseType.PLAYLIST
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
             browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
-            browseId.startsWith("UC") -> BrowseType.ARTIST
-            browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") -> BrowseType.ALBUM
-            browseId.startsWith("VL") || browseId.startsWith("PL") -> BrowseType.PLAYLIST
+            browseId.startsWith("UC") || browseId.startsWith("ar-") ||
+                browseId.startsWith("label:") -> BrowseType.ARTIST
+            browseId.startsWith("MPREb") || browseId.startsWith("VLOLAK") || browseId.startsWith("OLAK") ||
+                browseId.startsWith("al-") -> BrowseType.ALBUM
+            browseId.startsWith("VL") || browseId.startsWith("PL") ||
+                browseId.startsWith("pl-") || browseId.startsWith("genre:") ||
+                browseId.startsWith("subsonic:") || browseId.startsWith("offline:") -> BrowseType.PLAYLIST
             else -> fallback
         }
     }
@@ -3076,6 +3078,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var monthlyListenerCount: String? = null
             /** Whether this artist is subscribed to — see [DetailPage.subscription]. */
             var subscription: SubscriptionState? = null
+            /** Release date/label/album artist from the local OpenSubsonic snapshot. */
+            var releaseDate: String? = null
+            var recordLabel: String? = null
+            var albumArtist: com.music.bitchord.data.model.ArtistRef? = null
+            var albumType: String? = null
+            var albumPlayCount: Int? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
             val remote = remoteLibrary(browseId)
             // A release downloaded whole and opened by its YouTube id — the
@@ -3159,6 +3167,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 if (thumbnailUrl == null) artwork = header.thumbnailUrl
                             }
                             description = page.description
+                            releaseDate = page.releaseDate
+                            recordLabel = page.recordLabel
+                            albumArtist = page.albumArtist
+                            albumType = page.albumType
+                            albumPlayCount = page.albumPlayCount
                             if (page.songs.isEmpty()) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
@@ -3192,6 +3205,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         subscriberCountText = subscriberCountText,
                         monthlyListenerCount = monthlyListenerCount,
                         subscription = subscription,
+                        releaseDate = releaseDate,
+                        recordLabel = recordLabel,
+                        albumArtist = albumArtist,
+                        albumType = albumType,
+                        albumPlayCount = albumPlayCount,
                     )
                 } else {
                     it
@@ -3990,9 +4008,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private fun listenerKey(): String? = _activeAccountId.value?.let { accountId ->
-        _activeProfileId.value?.let { profileId -> listenerCacheKey(accountId, profileId) }
-    }
+    private fun listenerKey(): String? =
+        if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) "subsonic:${com.music.bitchord.subsonic.SubsonicConfig.baseUrl}"
+        else _activeAccountId.value?.let { accountId ->
+            _activeProfileId.value?.let { profileId -> listenerCacheKey(accountId, profileId) }
+        }
 
     /**
      * Drops what is cached for an account that is no longer signed in.
@@ -4037,7 +4057,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun reloadForAccount() {
         viewModelScope.launch {
-            Innertube.ensureSessionScope()
+            if (!com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+                Innertube.ensureSessionScope()
+            }
             loadHome()
             loadLibrary()
             loadAccount()
@@ -4046,25 +4068,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signOut() {
-        // In a multi-account install, sign out removes only the current Google
-        // session and restores another one. A legacy single-account install
-        // retains the familiar full sign-out behaviour.
-        val current = _activeAccountId.value
-        if (current != null && authStore.sessions.size > 1) {
-            removeAccount(current)
-            return
-        }
-        viewModelScope.launch { runCatching { com.music.bitchord.data.listentogether.ListenTogether.leaveParty() } }
-        authStore.signOut()
+        com.music.bitchord.subsonic.SubsonicSync.cancel()
+        com.music.bitchord.subsonic.SubsonicConfig.clear()
+        com.music.bitchord.subsonic.SubsonicSync.clearSnapshot()
         listenerCache.clear()
-        Innertube.cookie = null
-        // The mirror image: verdicts reached with a session in hand say nothing
-        // about what an anonymous walk will be told, and the clients stood down
-        // for refusing the session deserve a fresh hearing without it.
         StreamResolver.onSessionChanged()
         _signedIn.value = false
         _account.value = null
-        Innertube.selectChannel(null, null)
         _channels.value = emptyList()
         _selectedChannelKey.value = null
         _selectedChannelName.value = null
@@ -4072,8 +4082,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _activeAccountId.value = null
         _activeProfileId.value = null
         _library.value = UiState.Loading
-        // Ratings and playlists belong to the account that just left; keeping
-        // them would show the next signed-in user someone else's hearts.
         likedSyncJob?.cancel()
         LikeState.clear()
         _playlists.value = emptyList()

@@ -51,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlin.random.Random
@@ -69,13 +70,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Storage
 import com.music.bitchord.ui.icons.BitChordIcons
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.music.bitchord.data.model.CARD_ART_PX
 import com.music.bitchord.data.model.HomeChip
 import com.music.bitchord.data.model.HomeLayout
@@ -1152,6 +1158,42 @@ internal fun NewShelfCard(
     }
 }
 
+/** Categorical cover art used when a card has no cover URL or the image failed. */
+@Composable
+internal fun FallbackShelfCover(item: ShelfItem, modifier: Modifier = Modifier) {
+    val id = item.browseId.orEmpty()
+    val (colors, icon) = when {
+        id.startsWith("al-") || id.startsWith("MPRE") ->
+            listOf(Color(0xFF3949AB), Color(0xFF5C6BC0), Color(0xFF8E24AA)) to Icons.Rounded.Album
+        id.startsWith("ar-") || id.startsWith("UC") || id.startsWith("label:") ->
+            listOf(Color(0xFF00897B), Color(0xFF26A69A), Color(0xFF43A047)) to Icons.Rounded.Person
+        id.startsWith("pl-") || id.startsWith("VL") || id.startsWith("PL") ->
+            listOf(Color(0xFFEF6C00), Color(0xFFF4511E), Color(0xFFD81B60)) to Icons.Rounded.QueueMusic
+        id.startsWith("genre:") || id.startsWith("subsonic:") || id.startsWith("offline:") ->
+            listOf(Color(0xFF6A1B9A), Color(0xFF8E24AA), Color(0xFF3949AB)) to Icons.Rounded.LocalOffer
+        item.videoId != null ->
+            listOf(Color(0xFF283593), Color(0xFF3949AB), Color(0xFF00838F)) to BitChordIcons.MusicNote
+        else ->
+            listOf(Color(0xFF455A64), Color(0xFF546E7A), Color(0xFF37474F)) to Icons.Rounded.Album
+    }
+    val palette = remember(colors) { MeshPalette(colors) }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        MeshGradientBackground(
+            palette = palette,
+            modifier = Modifier.matchParentSize(),
+            trackKey = "fallback:$id:${item.videoId}",
+            continuous = false,
+            blurRadius = 24.dp,
+        )
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(40.dp),
+        )
+    }
+}
+
 /**
  * A device-folder card: mesh gradient in the folder's colours with its glyph
  * on top. One composable for local music, WebDAV and SMB rather than three
@@ -1238,12 +1280,20 @@ internal fun ShelfCard(
                 trackKey = "local:webdav",
                 icon = Icons.Rounded.Folder,
             )
+            "VLLM", "LM" -> ServiceCard(
+                colors = listOf(Color(0xFFE0245E), Color(0xFFF45D8C), Color(0xFF8E2DE2)),
+                trackKey = "liked-music",
+                icon = BitChordIcons.HeartFilled,
+            )
             "local:smb" -> ServiceCard(
                 colors = listOf(Color(0xFF0F2027), Color(0xFF2C5364)),
                 trackKey = "local:smb",
                 icon = Icons.Rounded.Storage,
             )
             else -> {
+                var artFailed by remember(item.thumbnailUrl) {
+                    mutableStateOf(item.thumbnailUrl.isNullOrBlank())
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1252,12 +1302,19 @@ internal fun ShelfCard(
                         .thumbnailBorder(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
-                    AsyncImage(
-                        model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (artFailed) {
+                        FallbackShelfCover(item = item, modifier = Modifier.fillMaxSize())
+                    } else {
+                        AsyncImage(
+                            model = item.thumbnailUrl.artworkAt(CARD_ART_PX),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            onState = { state ->
+                                if (state is AsyncImagePainter.State.Error) artFailed = true
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     if (isCurrent && isPlaying) SearchPlayingBars(Modifier.align(Alignment.Center))
                 }
             }

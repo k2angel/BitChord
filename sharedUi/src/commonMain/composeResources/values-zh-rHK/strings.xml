@@ -166,9 +166,9 @@
     <string name="recent_searches">最近搜尋</string>
     <string name="replay_subtitle">你的熱門歌曲、藝人、專輯和流派</string>
     <string name="retry">重試</string>
-    <string name="saved_to_youtube_music">已儲存到 YouTube Music</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">搜尋</string>
-    <string name="search_empty">在 YouTube Music 上搜尋數百萬首歌曲。</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">藝人、歌曲、歌詞等</string>
     <string name="selected">已選擇</string>
     <string name="share">分享</string>

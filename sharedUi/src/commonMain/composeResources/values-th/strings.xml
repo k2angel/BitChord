@@ -166,9 +166,9 @@
     <string name="recent_searches">การค้นหาล่าสุด</string>
     <string name="replay_subtitle">เพลง ศิลปิน อัลบั้ม และแนวเพลงยอดนิยมของคุณ</string>
     <string name="retry">ลองใหม่</string>
-    <string name="saved_to_youtube_music">บันทึกลง YouTube Music แล้ว</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">ค้นหา</string>
-    <string name="search_empty">ค้นหาเพลงหลายล้านเพลงบน YouTube Music</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">ศิลปิน เพลง เนื้อเพลง และอื่น ๆ</string>
     <string name="selected">เลือกแล้ว</string>
     <string name="share">แชร์</string>

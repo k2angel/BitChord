@@ -189,6 +189,7 @@ import com.music.bitchord.ui.screens.DriveDevicesScreen
 import com.music.bitchord.ui.screens.DriveBackupAlerts
 import com.music.bitchord.ui.screens.DriveBackupAlertsHost
 import com.music.bitchord.ui.screens.AccountAndScrobblingScreen
+import com.music.bitchord.ui.screens.SubsonicServerScreen
 import com.music.bitchord.ui.screens.DiscordDialog
 import com.music.bitchord.ui.screens.DiscordDialogHost
 import com.music.bitchord.ui.screens.DiscordScreen
@@ -458,7 +459,6 @@ class MainActivity : AppCompatActivity() {
         // Before the composition, so a cold launch from a widget's artwork has
         // the request already standing by the time BitChordApp first reads it.
         PlayerDeepLink.consume(intent)
-        JamInviteLink.consume(intent)
         // Likewise for a link tapped or shared from another app — see [MusicLink].
         MusicLink.consume(intent)
         setContent {
@@ -566,7 +566,6 @@ class MainActivity : AppCompatActivity() {
         // one that just arrived and not the one the task was started with.
         setIntent(intent)
         PlayerDeepLink.consume(intent)
-        JamInviteLink.consume(intent)
         MusicLink.consume(intent)
     }
 }
@@ -873,10 +872,12 @@ private fun BitChordApp(
     // Every other surface follows the theme; Replay's page and stories remain
     // dark artwork either way. So is the welcome, drawn over all of it.
     val onboardingComplete by AppSettings.onboardingComplete.collectAsStateWithLifecycle()
+    val subsonicConfigured by com.music.bitchord.subsonic.SubsonicConfig.configured.collectAsStateWithLifecycle()
+    val onboardingRequired = !onboardingComplete || !subsonicConfigured
     // Held through the slide away as well, so the glyphs don't turn dark over
     // the mesh while it is still on its way off the screen.
-    val onboardingShown = remember { MutableTransitionState(!onboardingComplete) }
-    onboardingShown.targetState = !onboardingComplete
+    val onboardingShown = remember { MutableTransitionState(onboardingRequired) }
+    onboardingShown.targetState = onboardingRequired
     val onboardingVisible = onboardingShown.currentState || onboardingShown.targetState
 
     // ---- Navigation ----
@@ -983,29 +984,11 @@ private fun BitChordApp(
     val addonResults by viewModel.addonResults.collectAsStateWithLifecycle()
     val addonCeiling = collectAddonCeiling()
     val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val offlineMode by AppSettings.offlineMode.collectAsStateWithLifecycle()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // An invite is navigation and an action: reveal the Jam settings page now,
-    // then let that page join once an account is available. Keeping the code
-    // here lets a sign-in round trip return to the invite it started from.
-    LaunchedEffect(incomingJamInvite) {
-        val invite = incomingJamInvite ?: return@LaunchedEffect
-        activeJamInviteCode = invite.code
-        activeJamInviteServer = invite.serverUrl
-        dismissPlayer()
-        replayStory = null
-        showReplayShare = false
-        webSession = null
-        navigator.reset(AppRoute.Settings, AppRoute.ListenTogether)
-        JamInviteLink.handled()
-    }
-    LaunchedEffect(signedIn, activeJamInviteCode) {
-        if (signedIn && activeJamInviteCode != null) {
-            navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
-        }
-    }
     val account by viewModel.account.collectAsStateWithLifecycle()
     val selectedChannelName by viewModel.selectedChannelName.collectAsStateWithLifecycle()
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
@@ -2975,15 +2958,7 @@ private fun BitChordApp(
                         navigator.push(AppRoute.Replay)
                     }
                     PlaybackSourceType.EXPLORE -> selectedTab = TAB_EXPLORE
-                    PlaybackSourceType.SHARED_LINK -> {
-                        val id = sourceId ?: return@openSource
-                        context.startActivity(
-                            Intent(
-                                Intent.ACTION_VIEW,
-                                Uri.parse("https://music.youtube.com/watch?v=$id"),
-                            ),
-                        )
-                    }
+                    PlaybackSourceType.SHARED_LINK -> Unit
                     // Handled inside NowPlayingScreen by opening its queue.
                     PlaybackSourceType.QUEUE -> Unit
                 }
@@ -2995,12 +2970,7 @@ private fun BitChordApp(
             lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
             lyricsOffsetOpen = showLyricsOffset,
             onDismissLyricsOffset = { showLyricsOffset = false },
-            onListenTogether = {
-                // The player is a sheet over the page, so it has to come down
-                // for the page to be read at all.
-                dismissPlayer()
-                navigator.pushAll(AppRoute.Settings, AppRoute.ListenTogether)
-            },
+            onListenTogether = {},
             onClearQueue = {
                 // Keep what's playing and context/autoplay; drop user-queued tracks.
                 controller?.let { c ->
@@ -3274,23 +3244,13 @@ private fun BitChordApp(
                                 AccountAndScrobblingScreen(
                                     signedIn = signedIn,
                                     account = account,
-                                    channelName = selectedChannelName,
-                                    onSignIn = {
-                                        navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
-                                    },
-                                    onSwitchChannel = {
-                                        viewModel.loadChannels()
-                                        showAccountSelector = true
-                                    },
                                     onSignOut = { viewModel.signOut() },
-                                    onOpenListenBrainzLogin = { showListenBrainzLogin = true },
-                                    onOpenLastfmLogin = { showLastfmLogin = true },
-                                    onOpenResonanceLogin = { showResonanceLogin = true },
                                     onOpenDiscord = { navigator.push(AppRoute.Discord) },
-                                    onOpenSpotify = { navigator.push(AppRoute.Spotify) },
+                                    onOpenServer = { navigator.push(AppRoute.SubsonicServer) },
                                     contentPadding = listPadding,
                                 )
+                            } else if (pageRoute == AppRoute.SubsonicServer) {
+                                SubsonicServerScreen(contentPadding = listPadding)
                             } else if (pageRoute == AppRoute.Sources) {
                                 SourcesScreen(
                                     contentPadding = listPadding,
@@ -3335,7 +3295,7 @@ private fun BitChordApp(
                                     },
                                     onSignIn = {
                                         navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
+                                        navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer)
                                     },
                                     contentPadding = listPadding,
                                     onEditServer = { editingPartyServer = true },
@@ -3369,7 +3329,7 @@ private fun BitChordApp(
                                     account = account,
                                     onSignIn = {
                                         navigator.clear()
-                                        webSession = WebSessionMode.SIGN_IN
+                                        navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer)
                                     },
                                     onSignOut = { viewModel.signOut() },
                                     onAccountScrobbling = { navigator.push(AppRoute.AccountScrobbling) },
@@ -3445,7 +3405,7 @@ private fun BitChordApp(
                                         } else {
                                             null
                                         },
-                                        onUpload = if (isDownloads &&
+                                        onUpload = if (isDownloads && false &&
                                             com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl)
                                         ) {
                                             { selected -> uploadToWebDav(selected) }
@@ -3580,7 +3540,12 @@ private fun BitChordApp(
                                     searching = detailSearching && page.browseId == detail?.browseId,
                                     onSearchingChange = { detailSearching = it },
                                     onArtistClick = { id, name ->
-                                        viewModel.openDetail(id, name, "Artist", null, BrowseType.ARTIST)
+                                        val subtitle = if (id.startsWith("label:")) {
+                                            context.getString(R.string.record_label)
+                                        } else {
+                                            "Artist"
+                                        }
+                                        viewModel.openDetail(id, name, subtitle, null, BrowseType.ARTIST)
                                     },
                                     onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
                                     // Saving is an account action, so it isn't offered to a
@@ -3647,7 +3612,7 @@ private fun BitChordApp(
                                     isPlaying = player.isPlaying,
                                     title = stringResource(R.string.listen_now),
                                     signedIn = signedIn,
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                    onSignIn = { navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer) },
                                     onItemClick = { item, shelfTitle ->
                                         val song = shelfSong(item)
                                         // Hoisted because ShelfItem lives in :shared, and
@@ -3887,17 +3852,6 @@ private fun BitChordApp(
                                     showField = false,
                                     // The settings page's own two-state selector, so the
                                     // app has one look for "pick one of these".
-                                    sourceSwitcher = {
-                                        SegmentedControl(
-                                            options = listOf(
-                                                stringResource(R.string.search_source_youtube),
-                                                stringResource(R.string.library),
-                                                stringResource(R.string.search_source_addons),
-                                            ),
-                                            selectedIndex = searchSource.ordinal,
-                                            onSelect = { index -> onSearchSourceChange(SearchSource.entries[index]) },
-                                        )
-                                    },
                                     searchingLibrary = searchSource == SearchSource.LIBRARY,
                                     libraryResults = libraryResults,
                                     searchingAddons = searchSource == SearchSource.ADDONS,
@@ -3955,7 +3909,7 @@ private fun BitChordApp(
                                     },
                                     onItemLongPress = onShelfLongPress,
                                     onRetry = viewModel::loadMixes,
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                    onSignIn = { navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer) },
                                     refreshing = MainViewModel.Feed.MIXES in refreshing,
                                     onRefresh = { viewModel.refresh(MainViewModel.Feed.MIXES) },
                                     pullState = mixesPull,
@@ -3972,7 +3926,6 @@ private fun BitChordApp(
                                     // does nothing; see [onBrowseLongPress].
                                     onShelfItemLongPress = onBrowseLongPress,
                                     onNewPlaylist = { creatingPlaylist = true },
-                                    onImportSpotifyPlaylist = { showSpotifyImportDialog = true },
                                     onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
                                     replay = {
                                         LibraryReplayEntry(
@@ -3986,14 +3939,15 @@ private fun BitChordApp(
                                             },
                                         )
                                     },
-                                    onSignIn = { webSession = WebSessionMode.SIGN_IN },
+                                    onSignIn = { navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer) },
                                     onRetry = viewModel::loadLibrary,
                                     refreshing = MainViewModel.Feed.LIBRARY in refreshing,
                                     onRefresh = { viewModel.refresh(MainViewModel.Feed.LIBRARY) },
                                     pullState = libraryPull,
                                     contentPadding = listPadding,
                                     links = libraryLinks(),
-                                    deviceItems = libraryDeviceItems(downloadedReleases) + localPlaylistItems,
+                                    deviceItems = libraryDeviceItems(downloadedReleases),
+                                    offlineMode = offlineMode,
                                 )
                             }
                         }
@@ -4088,9 +4042,10 @@ private fun BitChordApp(
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
                             is AppRoute.LibraryShowAll -> route.shelf.title
-                            is AppRoute.ArtistShelf -> route.shelf.title
+                            is AppRoute.ArtistShelf -> com.music.bitchord.ui.screens.localizedShelfTitle(route.shelf.title)
                             AppRoute.Moods -> stringResource(R.string.find_your_mood)
                             AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
+                            AppRoute.SubsonicServer -> stringResource(R.string.account_scrobbling)
                             AppRoute.Sources -> stringResource(R.string.sources)
                             AppRoute.ListenTogether -> stringResource(R.string.listen_together)
                             AppRoute.WearOs -> stringResource(R.string.wear_os_page_title)
@@ -4410,13 +4365,8 @@ private fun BitChordApp(
                                 // profile off its album pages too.
                                 if (!isReleaseDetail) TopBarAccountButton(
                                     account = account,
-                                    onClick = {
-                                        if (signedIn) {
-                                            viewModel.loadChannels()
-                                            showAccountSelector = true
-                                        } else navigator.push(AppRoute.Settings)
-                                    },
-                                    onSwipeProfile = { forward -> viewModel.stepProfile(forward) },
+                                    onClick = { navigator.push(AppRoute.Settings) },
+                                    onSwipeProfile = { false },
                                 )
                             }
                         },
@@ -4633,7 +4583,7 @@ private fun BitChordApp(
             val share: () -> Unit = {
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${song.videoId}")
+                    putExtra(Intent.EXTRA_TEXT, "${song.title} — ${song.artist}")
                 }
                 context.startActivity(Intent.createChooser(sendIntent, song.title))
                 songActions = null
@@ -4796,7 +4746,8 @@ private fun BitChordApp(
                 // server. Closed first, unlike a download — progress and
                 // the summary notice live outside the sheet.
                 onUploadToWebDav =
-                    if (com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl) &&
+                    if (false &&
+                        com.music.bitchord.data.webdav.WebDavConfig.isConfigured(webdavUrl) &&
                         com.music.bitchord.data.webdav.WebDavUploads.isUploadable(song)
                     ) {
                         {
@@ -4809,19 +4760,6 @@ private fun BitChordApp(
                 // The sheet stays up for a rating: it shows the new state
                 // in place, and people often thumb a song and then queue it.
                 onToggleLike = { toggleLikeOf(song) },
-                onToggleDislike = {
-                    val previousStatus = viewModel.toggleDislike(song.videoId)
-                    if (
-                        previousStatus != null &&
-                        shouldSkipAfterDislike(
-                            previousStatus = previousStatus,
-                            targetVideoId = song.videoId,
-                            currentVideoId = player.song?.videoId,
-                        )
-                    ) {
-                        controller?.seekToNextMediaItem()
-                    }
-                },
                 onAddToPlaylist = {
                     songActions = null
                     if (song.localUri != null && (song.videoId.startsWith("content://") || song.videoId.startsWith("file://"))) {
@@ -5635,7 +5573,10 @@ private fun BitChordApp(
                 // channel link, not a release, and nobody asked for it)
                 // and off anything with no real browse id behind it.
                 onShare = target.browseId
-                    ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
+                    ?.takeIf {
+                        remote && !com.music.bitchord.subsonic.SubsonicConfig.isConfigured &&
+                            (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST)
+                    }
                     ?.let { id ->
                         {
                             val url = if (target.type == BrowseType.PLAYLIST) {
@@ -5805,13 +5746,12 @@ private fun BitChordApp(
             ) { it },
         ) {
             OnboardingScreen(
-                signedIn = signedIn,
-                initialName = remember {
-                    ListenTogether.nickname().ifBlank { account?.name.orEmpty() }
+                onFinish = {
+                    AppSettings.setOnboardingComplete()
+                    viewModel.loadHome()
+                    viewModel.loadLibrary()
+                    viewModel.loadPlaylists()
                 },
-                onNameChosen = ListenTogether::setNickname,
-                onSignIn = { webSession = WebSessionMode.SIGN_IN },
-                onFinish = AppSettings::setOnboardingComplete,
             )
         }
 
@@ -5908,7 +5848,7 @@ private fun BitChordApp(
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
+        if (showUpdateDialog && onboardingComplete && subsonicConfigured) {
             updateNotice?.let { update ->
                 UpdateDialogHost(update, hazeState, onClose = { showUpdateDialog = false })
             }
@@ -5998,7 +5938,7 @@ private fun BitChordApp(
                 onSelect = { selected, profile -> viewModel.selectProfile(selected.accountId, profile.profileId) },
                 onAddAccount = {
                     showAccountSelector = false
-                    webSession = WebSessionMode.SIGN_IN
+                    navigator.pushAll(AppRoute.Settings, AppRoute.SubsonicServer)
                 },
                 onRemoveAccount = { selected ->
                     viewModel.removeAccount(selected.accountId)

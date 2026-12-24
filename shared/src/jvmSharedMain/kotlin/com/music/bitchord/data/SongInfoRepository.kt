@@ -62,6 +62,9 @@ object SongInfoRepository {
     }
 
     suspend fun load(song: Song): SongInfo = withContext(Dispatchers.IO) {
+        SubsonicBackendHost.backend?.let { backend ->
+            backend.songInfo(song.videoId).getOrNull()?.let { return@withContext it }
+        }
         if (song.localUri != null || !Regex("[A-Za-z0-9_-]{11}").matches(song.videoId)) {
             return@withContext SongInfo(album = song.albumName)
         }

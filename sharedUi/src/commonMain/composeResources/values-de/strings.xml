@@ -166,9 +166,9 @@
     <string name="recent_searches">Letzte Suchanfragen</string>
     <string name="replay_subtitle">Deine meistgehörten Songs, Künstler, Alben und Genres</string>
     <string name="retry">Erneut versuchen</string>
-    <string name="saved_to_youtube_music">In YouTube Music gespeichert</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">Suchen</string>
-    <string name="search_empty">Durchsuche Millionen Songs auf YouTube Music.</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">Künstler, Songs, Songtexte und mehr</string>
     <string name="selected">Ausgewählt</string>
     <string name="share">Teilen</string>

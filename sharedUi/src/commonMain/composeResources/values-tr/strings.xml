@@ -166,9 +166,9 @@
     <string name="recent_searches">Son aramalar</string>
     <string name="replay_subtitle">En çok dinlediğin şarkılar, sanatçılar, albümler ve türler</string>
     <string name="retry">Yeniden dene</string>
-    <string name="saved_to_youtube_music">YouTube Music\'e kaydedildi</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">Ara</string>
-    <string name="search_empty">YouTube Music\'te milyonlarca şarkı arayın.</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">Sanatçılar, Şarkılar, Sözler ve Daha Fazlası</string>
     <string name="selected">Seçildi</string>
     <string name="share">Paylaş</string>

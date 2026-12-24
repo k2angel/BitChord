@@ -166,9 +166,9 @@
     <string name="recent_searches">Búsquedas recientes</string>
     <string name="replay_subtitle">Tus canciones, artistas, álbumes y géneros principales</string>
     <string name="retry">Reintentar</string>
-    <string name="saved_to_youtube_music">Guardada en YouTube Music</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">Buscar</string>
-    <string name="search_empty">Busca millones de canciones en YouTube Music.</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">Artistas, canciones, letras y más</string>
     <string name="selected">Seleccionado</string>
     <string name="share">Compartir</string>

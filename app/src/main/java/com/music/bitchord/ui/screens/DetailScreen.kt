@@ -852,6 +852,17 @@ fun DetailScreen(
                 }
             }
 
+            // Album overview lives below the track list.
+            if (!isArtist && page.type == BrowseType.ALBUM) {
+                item(key = "release-overview") {
+                    ReleaseOverviewSection(
+                        page = page,
+                        palette = palette,
+                        onLabelClick = onArtistClick?.let { click -> { label -> click("label:$label", label) } },
+                    )
+                }
+            }
+
             // Albums / Singles & EPs carousels (artist pages).
             items(page.sections) { shelf ->
                 val canShowAll = shelf.items.size > ARTIST_ROW_MAX_ITEMS
@@ -860,7 +871,7 @@ fun DetailScreen(
                 }
                 Column(Modifier.padding(top = 22.dp)) {
                     SectionHeading(
-                        title = shelf.title,
+                        title = localizedShelfTitle(shelf.title),
                         palette = palette,
                         onShowAll = if (canShowAll) { { onActiveShelfChange(shelf) } } else null,
                         horizontalPadding = ARTIST_CONTENT_GUTTER,
@@ -941,11 +952,15 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
-    val (credit, meta) = page.headerLines(songs.size, songs.playtime())
-    // Every row on a release carries the same credit — see [pageCredit] — so
-    // the first one speaks for the whole page, the same source the rows'
-    // own long-press "Open artist" already reads from.
-    val artist = songs.firstOrNull()
+    val (credit, meta) = page.headerLines(
+        songs.size,
+        if (page.type == BrowseType.ALBUM) songs.playtimeMinutes() else songs.playtime(),
+    )
+    // Prefer the album artist from the local catalogue metadata; only fall
+    // back to the first track for pages that came without one.
+    val headerArtistId = page.albumArtist?.browseId ?: songs.firstOrNull()?.artistId
+    val headerArtistName = page.albumArtist?.name
+        ?: songs.firstOrNull()?.artist.orEmpty()
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
     // to the page's width it would only tint the top of the screen.
@@ -1082,12 +1097,11 @@ private fun ReleaseHeader(
                 modifier = Modifier
                     .padding(horizontal = HEADER_GUTTER)
                     .let { m ->
-                        val id = artist?.artistId
-                        if (id == null || onArtistClick == null) {
+                        if (headerArtistId == null || onArtistClick == null) {
                             m
                         } else {
                             m.clip(RoundedCornerShape(6.dp))
-                                .clickable { onArtistClick(id, artist.artist) }
+                                .clickable { onArtistClick(headerArtistId, headerArtistName) }
                         }
                     },
             )
@@ -2211,10 +2225,14 @@ private fun SuggestedSongRow(
 private fun List<HomeShelf>.topRelease(): ShelfItem? =
     asSequence()
         .flatMap { it.items.asSequence() }
-        .filter { it.browseId?.startsWith("MPRE") == true }
+        .filter { item ->
+            val id = item.browseId
+            id?.startsWith("MPRE") == true || id?.startsWith("al-") == true
+        }
         .withIndex()
         .maxWithOrNull(
-            compareBy<IndexedValue<ShelfItem>> { it.value.releaseYear() ?: 0 }
+            compareBy<IndexedValue<ShelfItem>> { it.value.releaseDate?.take(10).orEmpty() }
+                .thenBy { it.value.releaseYear() ?: 0 }
                 .thenByDescending { it.index },
         )?.value
 
@@ -2226,10 +2244,10 @@ private fun ShelfItem.releaseYear(): Int? =
 /** "Recent Single" and "Recent EP" where the card says so, otherwise "Recent Album". */
 @androidx.annotation.StringRes
 private fun ShelfItem.recentLabel(): Int {
-    val kind = subtitle.lowercase()
+    val kind = (releaseType ?: subtitle).lowercase()
     return when {
         kind.contains("single") -> R.string.recent_single
-        Regex("""\bep\b""").containsMatchIn(kind) -> R.string.recent_ep
+        kind == "ep" || Regex("""\bep\b""").containsMatchIn(kind) -> R.string.recent_ep
         else -> R.string.recent_album
     }
 }
@@ -2471,6 +2489,7 @@ private fun ArtistShelfGridPage(
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
+    val dateLabel = this.releaseDate?.takeIf { it.isNotBlank() } ?: year
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
@@ -2483,14 +2502,27 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
         else -> null
     }
-    val meta = listOfNotNull(
-        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
-        year,
-        trackCount.takeIf { it > 0 }?.let {
-            pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
-        },
-        playtime,
-    ).joinToString(" · ")
+    val meta = if (type == BrowseType.ALBUM) {
+        val albumTypeLabel = releaseTypeLabel(albumType)
+        val displayYear = releaseDate?.take(4)?.takeIf { it.all(Char::isDigit) } ?: year
+        listOfNotNull(
+            albumTypeLabel,
+            displayYear,
+            trackCount.takeIf { it > 0 }?.let {
+                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+            },
+            playtime,
+        ).joinToString(" · ")
+    } else {
+        listOfNotNull(
+            (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+            dateLabel,
+            trackCount.takeIf { it > 0 }?.let {
+                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+            },
+            playtime,
+        ).joinToString(" · ")
+    }
     return credit to meta
 }
 
@@ -2536,4 +2568,119 @@ private fun List<Song>.playtime(): String? {
         minutes < 60 -> stringResource(R.string.minutes_short, minutes.toInt())
         else -> stringResource(R.string.hours_minutes_short, (minutes / 60).toInt(), (minutes % 60).toInt())
     }
+}
+
+@Composable
+private fun List<Song>.playtimeMinutes(): String? {
+    val minutes = sumOf { it.durationMillis() } / 60_000
+    return minutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes_short, it.toInt()) }
+}
+
+@Composable
+internal fun localizedShelfTitle(title: String): String = when (title) {
+    "Albums" -> stringResource(R.string.albums)
+    "Singles & EPs" -> stringResource(R.string.singles_eps)
+    else -> title
+}
+
+@Composable
+private fun ReleaseOverviewSection(
+    page: DetailPage,
+    palette: ArtworkPalette,
+    onLabelClick: ((String) -> Unit)?,
+) {
+    val label = page.recordLabel?.trim()?.takeIf {
+        it.isNotBlank() &&
+            !it.equals("[no label]", ignoreCase = true) &&
+            !it.equals("no label", ignoreCase = true)
+    }
+    val date = page.releaseDate?.trim()?.takeIf { it.isNotBlank() }
+    val type = releaseTypeLabel(page.albumType)
+    val plays = page.albumPlayCount?.toString()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PAGE_GUTTER, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.overview),
+            style = MaterialTheme.typography.titleLarge,
+            color = palette.onBackground,
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+        if (label != null) {
+            OverviewField(
+                title = stringResource(R.string.record_label),
+                value = label,
+                palette = palette,
+                modifier = if (onLabelClick != null) {
+                    Modifier.clickable { onLabelClick(label) }
+                } else Modifier,
+            )
+        }
+        OverviewField(
+            title = stringResource(R.string.album_type),
+            value = type,
+            palette = palette,
+        )
+        if (plays != null) {
+            OverviewField(
+                title = stringResource(R.string.play_count),
+                value = plays,
+                palette = palette,
+            )
+        }
+        if (date != null) {
+            OverviewField(
+                title = stringResource(R.string.release_date),
+                value = date,
+                palette = palette,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverviewField(
+    title: String,
+    value: String,
+    palette: ArtworkPalette,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.onBackground,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.onBackgroundVariant,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun releaseTypeLabel(type: String?): String {
+    val key = type?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return stringResource(
+        when (key) {
+            "single" -> R.string.release_type_single
+            "ep" -> R.string.release_type_ep
+            "compilation" -> R.string.release_type_compilation
+            "soundtrack" -> R.string.release_type_soundtrack
+            "live" -> R.string.release_type_live
+            "remix" -> R.string.release_type_remix
+            "mixtape/street", "mixtape" -> R.string.release_type_mixtape
+            "dj-mix", "dj mix" -> R.string.release_type_dj_mix
+            "other" -> R.string.release_type_other
+            else -> R.string.release_type_album
+        },
+    )
 }

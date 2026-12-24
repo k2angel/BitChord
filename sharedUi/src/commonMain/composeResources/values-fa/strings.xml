@@ -165,9 +165,9 @@
     <string name="recent_searches">جست‌وجوهای اخیر</string>
     <string name="replay_subtitle">برترین آهنگ‌ها، هنرمندان، آلبوم‌ها و سبک‌های شما</string>
     <string name="retry">تلاش مجدد</string>
-    <string name="saved_to_youtube_music">در یوتیوب موزیک ذخیره شد</string>
+    <string name="saved_to_youtube_music">Saved to your music server</string>
     <string name="search">جست‌وجو</string>
-    <string name="search_empty">در میان میلیون‌ها آهنگ در یوتیوب موزیک جست‌وجو کنید.</string>
+    <string name="search_empty">Search your music library.</string>
     <string name="search_hint">هنرمندان، آهنگ‌ها، متن آهنگ و بیشتر</string>
     <string name="search_library_empty">در آهنگ‌های پوشهٔ موسیقی محلی خود جست‌وجو کنید.</string>
     <string name="search_library_hint">آهنگ‌ها، هنرمندان و آلبوم‌ها</string>
