@@ -339,19 +339,6 @@ fun DiscordScreen(
                 ) {
                     SettingsRow(
                         icon = SfIcons.SmartButton,
-                        title = stringResource(R.string.first_button),
-                        subtitle = button1Text.ifEmpty { DiscordRPC.DEFAULT_BUTTON_1 },
-                        trailing = {
-                            IosSwitch(
-                                checked = button1Visible,
-                                onCheckedChange = AppSettings::setDiscordButton1Visible,
-                            )
-                        },
-                        onClick = { onOpenDialog(DiscordDialog.BUTTON_1) },
-                    )
-                    RowDivider()
-                    SettingsRow(
-                        icon = SfIcons.SmartButton,
                         title = stringResource(R.string.second_button),
                         subtitle = button2Text.ifEmpty { DiscordRPC.DEFAULT_BUTTON_2 },
                         trailing = {
@@ -625,20 +612,6 @@ private fun RichPresencePreview(
         // 32-character cut the presence itself uses.
         val resolved = { text: String, fallback: String ->
             if (song != null) DiscordRPC.buttonLabel(text, fallback, song) else text.ifEmpty { fallback }
-        }
-        if (button1Visible) {
-            Spacer(Modifier.height(12.dp))
-            PresenceButton(
-                label = resolved(button1Text, DiscordRPC.DEFAULT_BUTTON_1),
-                enabled = song != null,
-                onClick = {
-                    song?.let {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, DiscordRPC.watchUrl(it).toUri()),
-                        )
-                    }
-                },
-            )
         }
         if (button2Visible) {
             Spacer(Modifier.height(8.dp))

@@ -35,6 +35,10 @@ suspend fun fetchExternalAsset(
             setBody("{\"urls\":[\"$imageUrl\"]}")
         }
         val text = response.body<String>()
+        com.music.bitchord.data.DebugLog.d(
+            "DiscordExternal",
+            "status=${response.status.value} app=$applicationId body=${text.take(400)}",
+        )
         val json = Json { ignoreUnknownKeys = true }
         val list = json.decodeFromString<List<ExternalAssetResponse>>(text)
         list.firstOrNull()?.externalAssetPath?.let { "mp:$it" }
