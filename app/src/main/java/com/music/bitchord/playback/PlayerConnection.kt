@@ -646,6 +646,8 @@ fun MediaItem.toSong() = Song(
     playbackSourceId = mediaMetadata.extras?.getString(EXTRA_PLAYBACK_SOURCE_ID),
     localUri = mediaMetadata.extras?.getString(EXTRA_LOCAL_URI),
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
+    streamContentType = mediaMetadata.extras?.getString(EXTRA_STREAM_CONTENT_TYPE),
+    albumMusicBrainzId = mediaMetadata.extras?.getString(EXTRA_ALBUM_MUSIC_BRAINZ_ID),
 )
 
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
@@ -750,6 +752,8 @@ internal const val EXTRA_EXPLICIT = "bitchord.explicit"
  * [SourceResolver.MIX_PARAM].
  */
 private const val EXTRA_SOURCE_QUALITY = "bitchord.sourceQuality"
+private const val EXTRA_STREAM_CONTENT_TYPE = "bitchord.streamContentType"
+private const val EXTRA_ALBUM_MUSIC_BRAINZ_ID = "bitchord.albumMusicBrainzId"
 private const val EXTRA_SOURCE_HI_RES = "bitchord.sourceHiRes"
 private const val EXTRA_IS_VIDEO = "bitchord.isVideo"
 private const val EXTRA_VIDEO_ORIGIN = "bitchord.isVideoOrigin"
@@ -933,7 +937,7 @@ fun Song.toMediaItem(): MediaItem {
                     offlineUri != null || durationText != null ||
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || isPodcast || radioName != null ||
-                    sourceQuality != null ||
+                    sourceQuality != null || streamContentType != null || albumMusicBrainzId != null ||
                     playbackSource != null || playbackSourceType != null || playbackSourceId != null
                 ) {
                     setExtras(
@@ -957,6 +961,8 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_IS_PODCAST to isPodcast,
                             EXTRA_SOURCE_QUALITY to sourceQuality,
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
+                            EXTRA_STREAM_CONTENT_TYPE to streamContentType,
+                            EXTRA_ALBUM_MUSIC_BRAINZ_ID to albumMusicBrainzId,
                         ),
                     )
                 }

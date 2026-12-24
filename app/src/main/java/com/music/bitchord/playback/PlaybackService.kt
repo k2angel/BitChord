@@ -973,6 +973,9 @@ class PlaybackService : MediaLibraryService() {
     private var consecutiveErrorSkips = 0
 
     private var scrobbleManager: ScrobbleManager? = null
+    private var subsonicScrobbleJob: Job? = null
+    private var subsonicScrobbleSong: Song? = null
+    private var subsonicScrobbleStartMs: Long = 0L
     private var listenBrainzSong: Song? = null
 
     private var listenBrainzStartMs: Long = 0L
@@ -1288,6 +1291,11 @@ class PlaybackService : MediaLibraryService() {
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
             scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
+            if (isPlaying && com.music.bitchord.subsonic.SubsonicConfig.isConfigured &&
+                subsonicScrobbleSong?.videoId != song?.videoId
+            ) {
+                startSubsonicScrobble(song, durationMs)
+            }
 
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
@@ -1904,6 +1912,17 @@ class PlaybackService : MediaLibraryService() {
             }
             val videoId = dataSpec.uri.getQueryParameter("v")
                 ?: return@Resolver dataSpec
+            // The configured OpenSubsonic server replaces YouTube entirely:
+            // its authenticated stream URL is resolved straight from the track
+            // id, honouring bit-perfect and the Wi-Fi/mobile quality ceiling.
+            if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+                val streamUrl = com.music.bitchord.subsonic.SubsonicConfig.streamUrlForNow(videoId)
+                NerdStats.recordSource(videoId, "Subsonic")
+                StreamChoice.remember(videoId, SourceStream(streamUrl), substituted = false)
+                return@Resolver dataSpec.buildUpon()
+                    .setUri(Uri.parse(streamUrl))
+                    .build()
+            }
             // Direct Source Stream holds every playback open of a track that
             // is neither playing nor next inside the window: read-ahead and
             // ExoPlayer's own early preparation of the next item alike. Not
@@ -2450,8 +2469,13 @@ class PlaybackService : MediaLibraryService() {
         val resolver = streamResolver ?: return@withContext null
         // Ungated: the receiver plays items this player is not on.
         val resolved = DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(uri)) }.uri
+        val castSong = item.toSong()
         if (resolved.scheme == "http" || resolved.scheme == "https") {
-            CastStream(resolved.toString(), CastPlayback.mimeTypeOf(resolved))
+            CastStream(
+                resolved.toString(),
+                castSong.streamContentType?.takeIf { it.startsWith("audio/") }
+                    ?: CastPlayback.mimeTypeOf(resolved),
+            )
         } else {
             // The item's URI may be a local/offline path for a downloaded track.
             // Fall back to resolving the remote stream URL using the same path
@@ -2469,7 +2493,11 @@ class PlaybackService : MediaLibraryService() {
                     DirectSourceGate.ungated { resolver.resolveDataSpec(DataSpec(fallback.toUri())) }.uri
                         .takeIf { it.scheme == "http" || it.scheme == "https" }
                 }.getOrNull()?.let { url ->
-                    CastStream(url.toString(), CastPlayback.mimeTypeOf(url))
+                    CastStream(
+                        url.toString(),
+                        castSong.streamContentType?.takeIf { it.startsWith("audio/") }
+                            ?: CastPlayback.mimeTypeOf(url),
+                    )
                 }
             } else null
         }
@@ -2501,7 +2529,7 @@ class PlaybackService : MediaLibraryService() {
             // Canvas resolution is independent of still-art extraction and decoding.
             launch {
                 if (allowsAutoMixArtwork(coverGeneration) &&
-                    AppSettings.animatedCanvas.value &&
+                    false && AppSettings.animatedCanvas.value &&
                     (AppSettings.meteredConnection.value != true || AppSettings.canvasOverCellular.value)
                 ) {
                     // The repository handles provider settings and caches both hits and settled misses.
@@ -4971,6 +4999,10 @@ class PlaybackService : MediaLibraryService() {
 
         // Scrobbling: stop old song, start new song
         scrobbleManager?.onSongStop()
+        subsonicScrobbleJob?.cancel()
+        subsonicScrobbleJob = null
+        subsonicScrobbleSong = null
+        subsonicScrobbleStartMs = 0L
         // And the local record, which needs the transition even when the track
         // id doesn't change: repeat-one plays the same song again, and without
         // this the second play through is a continuation of the first and is
@@ -4980,6 +5012,7 @@ class PlaybackService : MediaLibraryService() {
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
         if (exoPlayer.isPlaying) {
             scrobbleManager?.onSongStart(newSong, durationMs)
+            startSubsonicScrobble(newSong, durationMs)
         }
 
         // ListenBrainz: submit finished for old song, playing_now for new song.
@@ -5773,6 +5806,7 @@ class PlaybackService : MediaLibraryService() {
      * instead — see [adoptCachedTrack] and [QualityUpgrade.adoptUnresolved].
      */
     private fun lookForBetterCopy(player: ExoPlayer) {
+        if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
         val item = player.currentMediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.localConfiguration?.uri
@@ -7647,6 +7681,10 @@ class PlaybackService : MediaLibraryService() {
      * tracks is more than it does anything with, but it decides that, not this.
      */
     private fun prefetchAround(player: ExoPlayer) {
+        if (AppSettings.offlineMode.value) {
+            cancelPrefetch()
+            return
+        }
         // Direct Source Stream reads ahead from its own window instead — see
         // [driveDirectWindow]. Anything the ordinary read-ahead had running
         // for the old queue is dropped with it.
@@ -8913,7 +8951,7 @@ class PlaybackService : MediaLibraryService() {
                     delaySeconds = values[10] as Int,
                 )
             }.collectLatest { snapshot ->
-                val shouldEnable = AppSettings.scrobblingAvailable &&
+                val shouldEnable = false && AppSettings.scrobblingAvailable &&
                     snapshot.lastfmEnabled &&
                     snapshot.scrobbleEnabled &&
                     snapshot.sessionKey.isNotBlank() &&
@@ -9174,6 +9212,7 @@ class PlaybackService : MediaLibraryService() {
      * stays a no-op whenever ListenBrainz is switched off.
      */
     private fun submitListenBrainzFinished(song: Song, startMs: Long, durationMs: Long?) {
+        return
         val lbEnabled = AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value
         val lbToken = AppSettings.listenBrainzToken.value
         if (!lbEnabled || lbToken.isBlank()) return
@@ -9192,6 +9231,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Sends a ListenBrainz "now playing" update for the current track. */
     private fun submitListenBrainzPlayingNow(song: Song, positionMs: Long, durationMs: Long?) {
+        return
         val lbEnabled = AppSettings.scrobblingAvailable && AppSettings.listenBrainzEnabled.value
         val lbToken = AppSettings.listenBrainzToken.value
         if (!lbEnabled || lbToken.isBlank()) return
@@ -9207,6 +9247,7 @@ class PlaybackService : MediaLibraryService() {
      * its server, username or API key is missing.
      */
     private fun submitResonanceFinished(song: Song, startMs: Long, durationMs: Long?) {
+        return
         if (!isResonanceScrobbling()) return
         val endMs = System.currentTimeMillis()
         scope.launch {
@@ -9223,6 +9264,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** Sends a Resonance "now playing" update for the current track. */
     private fun submitResonancePlayingNow(song: Song, positionMs: Long, durationMs: Long?) {
+        return
         if (!isResonanceScrobbling()) return
         val server = AppSettings.resonanceServer.value
         val username = AppSettings.resonanceUsername.value
@@ -9431,6 +9473,8 @@ class PlaybackService : MediaLibraryService() {
         }
         scrobbleManager?.destroy()
         scrobbleManager = null
+        subsonicScrobbleJob?.cancel()
+        subsonicScrobbleJob = null
         resonanceThresholdJob?.cancel()
         resonanceThresholdJob = null
         // Last chance to get the current track's minutes onto disk: the scope is
@@ -9474,6 +9518,48 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    /**
+     * Subsonic scrobble write-back: reports "now playing" on start and submits
+     * the listen once the configured threshold has elapsed. Runs independently
+     * of the removed Last.fm writer.
+     */
+    private fun startSubsonicScrobble(song: Song?, durationMs: Long?) {
+        if (song == null || !com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
+        subsonicScrobbleJob?.cancel()
+        subsonicScrobbleJob = null
+        val id = song.videoId
+        val startMs = System.currentTimeMillis()
+        subsonicScrobbleSong = song
+        subsonicScrobbleStartMs = startMs
+        com.music.bitchord.subsonic.SubsonicSync.markPlayed(id, startMs)
+        if (AppSettings.offlineMode.value) return
+        val durationSec = ((durationMs ?: 0L) / 1000L).toInt().takeIf { it > 0 }
+            ?: song.durationText?.let { text ->
+                val parts = text.split(":")
+                if (parts.size == 2) {
+                    ((parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0))
+                } else 0
+            } ?: 0
+        subsonicScrobbleJob = scope.launch(Dispatchers.IO) {
+            runCatching { com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = false) }
+            val minDuration = AppSettings.scrobbleMinDuration.value
+            if (durationSec <= minDuration) return@launch
+            val percent = AppSettings.scrobbleDelayPercent.value
+            val seconds = AppSettings.scrobbleDelaySeconds.value
+            val thresholdMs = kotlin.math.min(
+                (durationSec * 1000L * percent).toLong(),
+                seconds * 1000L,
+            ).coerceAtLeast(0L)
+            if (thresholdMs > 0L) delay(thresholdMs)
+            val submitted = runCatching {
+                com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = true)
+            }.isSuccess
+            if (submitted) {
+                com.music.bitchord.subsonic.SubsonicReplayImport.onLocalScrobble(id)
+            }
+        }
+    }
+
     private fun loadLyricsForCurrentTrack() {
         val currentSong = player?.currentMediaItem?.toSong() ?: run {
             serviceLyrics = null
@@ -9492,10 +9578,16 @@ class PlaybackService : MediaLibraryService() {
         serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {
             val localUri = currentSong.localUri
-            val embedded = localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
-            // The file's plain words don't end the lookup: a source may have
-            // them synced, which is all a lock-screen line can follow.
-            var lines: List<LyricLine>? = embedded?.takeIf(EmbeddedLyrics::isSynced)
+            // Priority: the configured server's lyrics, then the downloaded
+            // file's own embedded lyrics, then external providers.
+            var lines = if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+                com.music.bitchord.subsonic.SubsonicLyrics.lyrics(currentSong.videoId)
+            } else {
+                null
+            }
+            if (lines == null) {
+                lines = localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
+            }
             if (lines == null) {
                 val found = LyricsRepository.lyrics(
                     videoId = currentSong.videoId,
@@ -9507,7 +9599,7 @@ class PlaybackService : MediaLibraryService() {
                     order = AppSettings.lyricsSourceOrder.value,
                     prioritizeSyllableSync = AppSettings.prioritizeSyllableSync.value,
                 )
-                lines = found?.lines?.takeIf(EmbeddedLyrics::isSynced) ?: embedded ?: found?.lines
+                lines = found?.lines
             }
             withContext(Dispatchers.Main) {
                 serviceLyrics = lines
@@ -11510,7 +11602,7 @@ class PlaybackService : MediaLibraryService() {
         val page = withTimeoutOrNull(2500L) {
             // An artist has no track list of its own: its landing page links one,
             // and carries its top songs meanwhile.
-            if (id.startsWith("UC")) {
+            if (id.startsWith("UC") || id.startsWith("ar-")) {
                 val landing = YtMusicRepository.artistLanding(id).getOrNull() ?: return@withTimeoutOrNull null
                 artistName = landing.name
                 landing.moreSongsBrowseId

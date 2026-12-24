@@ -148,6 +148,7 @@ object LastPlayed {
         val source: String? = null,
         val sourceType: String? = null,
         val sourceId: String? = null,
+        val albumMbid: String? = null,
     ) {
         fun toSong(): Song {
             val resolvedTier = when (tier) {
@@ -175,6 +176,7 @@ object LastPlayed {
                 playbackSourceId = sourceId,
                 localUri = local,
                 localPath = path,
+                albumMusicBrainzId = albumMbid,
             )
         }
 
@@ -197,6 +199,7 @@ object LastPlayed {
                 source = song.playbackSource,
                 sourceType = song.playbackSourceType?.name,
                 sourceId = song.playbackSourceId,
+                albumMbid = song.albumMusicBrainzId,
             )
         }
     }

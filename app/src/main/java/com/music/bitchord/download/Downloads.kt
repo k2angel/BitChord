@@ -1500,6 +1500,23 @@ object Downloads {
      *   a mid-download refusal and has to ask for the same rung it started on.
      */
     private suspend fun routeFor(context: Context, track: Song, quality: DownloadQuality): Route {
+        if (com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+            val url = com.music.bitchord.subsonic.SubsonicConfig.streamUrlForDownload(track.videoId, quality)
+            val probe = Downloader.probe(url, emptyMap())
+                ?: error("Couldn't read the stream from the music server")
+            return when (probe) {
+                is Downloader.Probe.File -> Route(
+                    extension = probe.container.extension,
+                    mimeType = probe.container.mimeType,
+                    describe = "Subsonic",
+                    write = { sink, onProgress ->
+                        Downloader.fetchDirect(url, emptyMap(), sink, onProgress)
+                    },
+                )
+                is Downloader.Probe.Manifest ->
+                    error("The music server returned a manifest instead of an audio file")
+            }
+        }
         val row = SourceRegistry.parseTrackKey(track.videoId)
         row?.let { (configId, trackId) ->
             fromRow(track, configId, trackId, quality)?.let { kept ->

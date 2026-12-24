@@ -73,7 +73,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         blur: Boolean,
     ): Modifier = androidAutoMixIncomingReveal(eased, reducedMotion, generation, blur)
 
-    override val supportsAutoMixCanvas: Boolean get() = true
+    override val supportsAutoMixCanvas: Boolean get() = false
 
 
     override val settings: PlayerSettingsSource = object : PlayerSettingsSource {
@@ -106,7 +106,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val disableBlendEffects get() = AppSettings.disableBlendEffects
         override val showNerdStats get() = AppSettings.showNerdStats
         override val showBestPart get() = AppSettings.showBestPart
-        override val showListenTogetherButton get() = AppSettings.showListenTogetherButton
+        override val showListenTogetherButton = kotlinx.coroutines.flow.MutableStateFlow(false)
         override val smartAnalysis get() = AppSettings.smartAnalysis
         override val automixDetail get() = AppSettings.automixDetail
         override val automixCooling get() = AppSettings.automixCooling
@@ -154,7 +154,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
     @Composable
     override fun CanvasVideo(spec: CanvasVideoSpec, modifier: Modifier) = AndroidCanvasVideo(spec, modifier)
 
-    override val musicVideoSupported: Boolean get() = true
+    override val musicVideoSupported: Boolean get() = false
 
     @Composable
     override fun MusicVideo(videoId: String, fit: Boolean, onRenderedChanged: (Boolean) -> Unit, modifier: Modifier) =
