@@ -27,6 +27,7 @@ import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.fastCoerceAtMost
 import com.music.bitchord.ui.components.backdrop.RuntimeShaderCacheImpl
 import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
@@ -91,7 +92,16 @@ internal class HighlightNode(
 
     private val runtimeShaderCache = RuntimeShaderCacheImpl()
 
-    private var prevStyle: HighlightStyle? = null
+    private var recordedKey: RecordKey? = null
+
+    private data class RecordKey(
+        val size: IntSize,
+        val shapeProvider: ShapeProvider,
+        val density: Float,
+        val layoutDirection: LayoutDirection,
+        /** Alpha is applied on the layer, so it does not change the recording. */
+        val highlight: Highlight,
+    )
 
     override fun ContentDrawScope.draw() {
         val highlight = highlight()
@@ -113,27 +123,43 @@ internal class HighlightNode(
                     ceil(size.height).toInt() + 2
                 )
 
-            val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
-            val clipPath =
-                if (outline is Outline.Rounded) {
-                    clipPath ?: Path().also { clipPath = it }
-                } else {
-                    null
-                }
+            // The highlight's geometry rarely changes while the page under the
+            // glass moves every frame. Re-recording its offscreen layer and
+            // re-running the AGSL highlight shader on every such frame was pure
+            // repeat work: keep the recorded layer until a geometry/style input
+            // actually changes.
+            val key = RecordKey(
+                size = safeSize,
+                shapeProvider = shapeProvider,
+                density = density.density,
+                layoutDirection = layoutDirection,
+                highlight = highlight.copy(alpha = 1f),
+            )
+            if (recordedKey != key) {
+                val outline = shapeProvider.shape.createOutline(size, layoutDirection, density)
+                val clipPath =
+                    if (outline is Outline.Rounded) {
+                        clipPath ?: Path().also { clipPath = it }
+                    } else {
+                        null
+                    }
 
-            configurePaint(highlight)
+                configurePaint(highlight)
+
+                highlightLayer.record(safeSize) {
+                    translate(1f, 1f) {
+                        val canvas = drawContext.canvas
+                        canvas.save()
+                        canvas.clipOutline(outline, clipPath)
+                        canvas.drawOutline(outline, paint)
+                        canvas.restore()
+                    }
+                }
+                recordedKey = key
+            }
 
             highlightLayer.alpha = highlight.alpha
             highlightLayer.blendMode = highlight.style.blendMode
-            highlightLayer.record(safeSize) {
-                translate(1f, 1f) {
-                    val canvas = drawContext.canvas
-                    canvas.save()
-                    canvas.clipOutline(outline, clipPath)
-                    canvas.drawOutline(outline, paint)
-                    canvas.restore()
-                }
-            }
 
             translate(-1f, -1f) {
                 drawLayer(highlightLayer)
@@ -154,7 +180,7 @@ internal class HighlightNode(
         }
         clipPath = null
         runtimeShaderCache.clear()
-        prevStyle = null
+        recordedKey = null
     }
 
     private fun DrawScope.configurePaint(highlight: Highlight) {

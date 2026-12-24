@@ -843,6 +843,10 @@ private fun SharedTransitionScope.ExpandedTabs(
 
     // Unclipped: the lifted pill stands past the bar's edges, so it is drawn
     // here, over the bar, rather than inside the bar's clip.
+    // Export the bar's glass only while the lens pill is actually refracting
+    // it. Recording the exported layer on every bar draw at rest was an extra
+    // offscreen pass for a reader that wasn't there.
+    val exportBarGlass = glassPill && showPill && !pill.isFlat
     Box(
         modifier = modifier
             .sharedElement(
@@ -852,7 +856,7 @@ private fun SharedTransitionScope.ExpandedTabs(
             )
     ) {
         // The bar's glass is exported for the lens to refract.
-        CompositionLocalProvider(LocalGlassExport provides barGlass) {
+        CompositionLocalProvider(LocalGlassExport provides (barGlass.takeIf { exportBarGlass })) {
             Box(
                 modifier = Modifier
                     .shadow(

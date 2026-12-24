@@ -290,9 +290,11 @@ import com.music.bitchord.ui.components.GlassNavBar
 import com.music.bitchord.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
 import com.music.bitchord.ui.components.FrostedTopBar
 import com.music.bitchord.ui.components.LastfmLoginAlert
+import com.music.bitchord.ui.components.HazeLayerBackdrop
 import com.music.bitchord.ui.components.LocalAppBackdrop
+import com.music.bitchord.ui.components.LocalGlassBackdropSampling
 import com.music.bitchord.ui.components.LocalLiquidGlassEnabled
-import com.music.bitchord.ui.components.backdrop.backdrops.LayerBackdrop
+import com.music.bitchord.ui.components.backdrop.Backdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.layerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.music.bitchord.ui.components.backdrop.backdrops.rememberSnapshotBackdrop
@@ -466,6 +468,7 @@ class MainActivity : AppCompatActivity() {
             val appFont by AppSettings.appFont.collectAsStateWithLifecycle()
             val highPerformance by AppSettings.highPerformanceMode.collectAsStateWithLifecycle()
             val liquidGlassEnabled by AppSettings.liquidGlass.collectAsStateWithLifecycle()
+            val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
             val iosOverscrollFactory = rememberIosOverscrollFactory()
             val performanceRefreshRate by AppSettings.performanceRefreshRate.collectAsStateWithLifecycle()
             val composeView = LocalView.current
@@ -478,27 +481,23 @@ class MainActivity : AppCompatActivity() {
                 ThemeMode.DARK -> true
             }
             BitChordTheme(darkTheme = darkTheme, font = appFont) {
-                // The glass surfaces sample this layer, and a layer records only
-                // what is drawn into it — which, for BitChord, is a page that
-                // paints no background of its own. Everywhere a page is not
-                // showing artwork the recording is transparent, so the glass had
-                // nothing to blur there and you saw straight through it to the
-                // sharp page underneath: album art came through the bar blurred
-                // and text came through it untouched. The window's background is
-                // the floor the pages have always been drawn against, so it is
-                // laid down here too and the recording is opaque like the screen.
+                // The glass surfaces sample the same page Haze records and blits
+                // for its source, with the window background underneath so
+                // transparent page areas have a floor to blur. Recording a
+                // second whole-page layer for glass was one full-page offscreen
+                // pass too many.
                 val windowBackground = MaterialTheme.colorScheme.background
-                val paintBackdrop: ContentDrawScope.() -> Unit = remember(windowBackground) {
-                    {
-                        drawRect(windowBackground)
-                        drawContent()
-                    }
+                val hazeState = remember { HazeState() }
+                val appBackdrop: Backdrop = remember(hazeState, windowBackground) {
+                    HazeLayerBackdrop(hazeState, windowBackground)
                 }
-                val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
+                val glassBackdropSampling =
+                    liquidGlassEnabled && isGlassSupported() && !reduceDynamicBlur
                 CompositionLocalProvider(
                     LocalOverscrollFactory provides iosOverscrollFactory,
                     LocalLiquidGlassEnabled provides liquidGlassEnabled,
                     LocalAppBackdrop provides appBackdrop,
+                    LocalGlassBackdropSampling provides glassBackdropSampling,
                 ) {
                 // The window's width, measured rather than asked for.
                 //
@@ -517,6 +516,7 @@ class MainActivity : AppCompatActivity() {
                         windowWidth = maxWidth,
                         windowHeight = maxHeight,
                         appBackdrop = appBackdrop,
+                        hazeState = hazeState,
                     )
                 }
                 }
@@ -585,12 +585,12 @@ private fun BitChordApp(
      * would fire in portrait too if it only ever asked about width.
      */
     windowHeight: Dp,
-    appBackdrop: LayerBackdrop,
+    appBackdrop: Backdrop,
+    hazeState: HazeState,
     viewModel: MainViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val hazeState = remember { HazeState() }
     // Recording the backdrop layer costs a draw pass, so it only runs when a
     // liquid-glass surface (the nav bar or artwork-page back button) can sample it.
     val glassActive = LocalLiquidGlassEnabled.current && isGlassSupported()
@@ -598,11 +598,10 @@ private fun BitChordApp(
     // now-playing-and-tabs component is a layout, not an effect, and dropping
     // back to the two stacked bars would be answering a question about material
     // with a different screen. What it drops is the sampling: the surfaces fill
-    // solid (see [Modifier.liquidGlass]) and the whole-page layer recording
-    // below goes with them, which is the part that costs a draw pass.
+    // solid (see [Modifier.liquidGlass]) and no glass surface asks for the
+    // backdrop.
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
-    val glassSamplesBackdrop = glassActive && !reduceDynamicBlur
     // What folds [GlassNavBar] between its expanded and inline shapes. Held here
     // rather than inside the bar because the page's scroll is what drives it,
     // and the page is a sibling of the bar rather than a child.
@@ -3097,25 +3096,16 @@ private fun BitChordApp(
                             }
                         },
                         modifier = Modifier
+                            // Haze's source also supplies the glass backdrop now
+                            // (see [HazeLayerBackdrop]), so it stays applied even
+                            // when no Haze surface is visible.
                             .hazeSource(hazeState)
                             .then(
                                 if (glassActive) {
-                                    Modifier
-                                        // Not under "reduce dynamic blur": nothing
-                                        // samples the layer then, and recording a
-                                        // whole page into one for no reader is the
-                                        // cost that setting exists to remove.
-                                        .then(
-                                            if (glassSamplesBackdrop) {
-                                                Modifier.layerBackdrop(appBackdrop)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        // Every page's scroll passes through here, so
-                                        // the glass bar collapses on all of them
-                                        // without each one having to know about it.
-                                        .nestedScroll(navBarScroll)
+                                    // Every page's scroll passes through here, so
+                                    // the glass bar collapses on all of them
+                                    // without each one having to know about it.
+                                    Modifier.nestedScroll(navBarScroll)
                                 } else {
                                     Modifier
                                 },

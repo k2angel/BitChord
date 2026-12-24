@@ -15,15 +15,24 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.ui.components.backdrop.Backdrop
@@ -34,8 +43,10 @@ import com.music.bitchord.ui.components.backdrop.effects.colorControls
 import com.music.bitchord.ui.components.backdrop.effects.lens
 import com.music.bitchord.ui.components.backdrop.highlight.Highlight
 import com.music.bitchord.ui.components.backdrop.highlight.HighlightElement
+import com.music.bitchord.ui.components.backdrop.internal.InverseLayerScope
 import com.music.bitchord.ui.components.backdrop.internal.ShapeProvider
 import com.music.bitchord.ui.components.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.unit.dp
 
 /** Whether the liquid glass nav bar is turned on — see [AppSettings.liquidGlass]. */
@@ -52,6 +63,57 @@ val LocalAppBackdrop = staticCompositionLocalOf<Backdrop> { error("No AppBackdro
  * [com.music.bitchord.ui.components.floatingtabbar.GlassSelectionPill].
  */
 internal val LocalGlassExport = compositionLocalOf<LayerBackdrop?> { null }
+
+/**
+ * A backdrop sampled from Haze's existing page recording instead of a second
+ * whole-page [LayerBackdrop] layer.
+ *
+ * `Modifier.hazeSource` already records the page once and draws that layer to
+ * the screen. With glass on, a separate [LayerBackdrop] recorded and composited
+ * the entire page a second time every frame just so glass surfaces could sample
+ * it. Reusing Haze's layer for glass leaves one page recording, and paints the
+ * window background underneath it exactly as the old layer's `onDraw` did so
+ * transparent page areas still have a floor to blur.
+ */
+@Stable
+class HazeLayerBackdrop(
+    private val hazeState: HazeState,
+    private val floor: Color,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean = true
+
+    private var inverseLayerScope: InverseLayerScope? = null
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val coordinates = coordinates ?: return
+        val area = hazeState.areas.firstOrNull() ?: return
+        val layer = area.contentLayer ?: return
+        val offset =
+            try {
+                coordinates.positionInWindow() - area.positionOnScreen
+            } catch (_: Exception) {
+                return
+            }
+        withTransform({
+            if (layerBlock != null) {
+                with(obtainInverseLayerScope()) { inverseTransform(density, layerBlock) }
+            }
+            translate(-offset.x, -offset.y)
+        }) {
+            drawRect(color = floor, topLeft = Offset.Zero, size = area.size)
+            drawLayer(layer)
+        }
+    }
+
+    private fun obtainInverseLayerScope(): InverseLayerScope {
+        return inverseLayerScope?.apply { reset() }
+            ?: InverseLayerScope().also { inverseLayerScope = it }
+    }
+}
 
 /**
  * The backdrop blur pipeline requires [android.graphics.RenderEffect] on a
