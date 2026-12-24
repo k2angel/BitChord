@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.BlendMode
 import com.music.bitchord.ui.components.libraryGrid
+import com.music.bitchord.ui.components.GLASS_AMBIENT_FRAME_GAP_MS
+import com.music.bitchord.ui.components.LocalGlassBackdropSampling
 import com.music.bitchord.ui.components.MOTION_FRAME_GAP_MS
 import com.music.bitchord.ui.components.LIBRARY_GRID_SPACING
 import androidx.compose.foundation.lazy.grid.items as gridItems
@@ -671,7 +673,9 @@ private fun loopPhase(periodMs: Int): State<Float> {
     val phase = remember { mutableFloatStateOf(0f) }
     val running = LocalArtworkMotion.current
     val scrolling = LocalArtworkScrolling.current
-    LaunchedEffect(running, periodMs, scrolling) {
+    val glassSampling = LocalGlassBackdropSampling.current
+    val frameGap = if (glassSampling) GLASS_AMBIENT_FRAME_GAP_MS else MOTION_FRAME_GAP_MS
+    LaunchedEffect(running, periodMs, scrolling, frameGap) {
         if (!running) return@LaunchedEffect
         var last = Long.MIN_VALUE
         while (true) {
@@ -688,8 +692,9 @@ private fun loopPhase(periodMs: Int): State<Float> {
                 last = now
             }
             // A nine-second breath doesn't need every vsync, and each frame of
-            // it redraws the page under the glass — see MOTION_FRAME_GAP_MS.
-            delay(MOTION_FRAME_GAP_MS)
+            // it redraws the page under the glass. Live glass sampling drops it
+            // further still — see GLASS_AMBIENT_FRAME_GAP_MS.
+            delay(frameGap)
         }
     }
     return phase

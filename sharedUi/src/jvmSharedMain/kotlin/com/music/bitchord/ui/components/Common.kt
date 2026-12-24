@@ -709,6 +709,24 @@ fun Modifier.hangIntoGutter(outset: Dp): Modifier = layout { measurable, constra
 const val MOTION_FRAME_GAP_MS = 25L
 
 /**
+ * Slow decorative motion that normally asks for a frame every 25ms while live
+ * glass is sampling the page. Each tick re-records the whole page and re-runs
+ * the glass blur/lens chain, so the slow ambient morphs trade smoothness for a
+ * much smaller frame budget; 80ms is still well under the 9s morph period.
+ */
+const val GLASS_AMBIENT_FRAME_GAP_MS = 80L
+
+/** Playing-status bars under live glass: slightly slower than the usual 25ms gap. */
+const val GLASS_PLAYING_BARS_GAP_MS = 33L
+
+/**
+ * Whether Liquid Glass surfaces are sampling the page live. Decorative loops
+ * read this to reduce their frame rate while every redraw costs the full page
+ * recording plus the glass effect chain.
+ */
+val LocalGlassBackdropSampling = compositionLocalOf { false }
+
+/**
  * Whether the playing bars may move. Off while the row they sit in isn't
  * really being looked at — Now Playing pulled up over the page, the app in
  * the background, or the page on its way out — when they would go on
@@ -744,7 +762,12 @@ fun SearchPlayingBars(modifier: Modifier = Modifier) {
     // re-lays out the row it sits in.
     val elapsedNanos = remember { mutableLongStateOf(0L) }
     val running = LocalPlayingBarsMotion.current
-    LaunchedEffect(running) {
+    val frameGap = if (LocalGlassBackdropSampling.current) {
+        GLASS_PLAYING_BARS_GAP_MS
+    } else {
+        MOTION_FRAME_GAP_MS
+    }
+    LaunchedEffect(running, frameGap) {
         if (!running) return@LaunchedEffect
         var last = Long.MIN_VALUE
         while (true) {
@@ -752,7 +775,7 @@ fun SearchPlayingBars(modifier: Modifier = Modifier) {
                 if (last != Long.MIN_VALUE) elapsedNanos.longValue += now - last
                 last = now
             }
-            delay(MOTION_FRAME_GAP_MS)
+            delay(frameGap)
         }
     }
     // The plate is a fixed square so only the bars move, never the box around them.

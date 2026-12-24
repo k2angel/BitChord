@@ -1,7 +1,5 @@
 package com.music.bitchord.ui.screens
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -25,7 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.bitchord.ui.components.LocalGlassBackdropSampling
+import com.music.bitchord.ui.components.MOTION_FRAME_GAP_MS
 import com.music.bitchord.ui.haptics.HapticsSettings
 import com.music.bitchord.ui.player.PlayerSettings
 import com.music.bitchord.ui.player.rememberArtworkColors
@@ -90,25 +92,42 @@ fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Mo
     val glyphs = remember(badge.year) { "REPLAY'" + (badge.year % 100).toString().padStart(2, '0') }
     val fill = pillColor(rememberArtworkColors(badge.artworkUrl).colors)
 
-    // Time into the roll-in and the roll-out, in ms.
-    val rollIn = remember { Animatable(0f) }
-    val rollOut = remember { Animatable(0f) }
+    // Time into the roll-in and the roll-out, in ms. Driven with an explicit
+    // frame gap rather than [Animatable] so live glass sampling can ask for
+    // ~30fps instead of every vsync: each tick re-records the page beneath the
+    // glass and re-runs the blur/lens chain, and a slow split-flap roll does
+    // not need 90 of them a second.
+    val rollIn = remember { mutableFloatStateOf(0f) }
+    val rollOut = remember { mutableFloatStateOf(0f) }
     val inEnd = glyphs.length * GLYPH_STAGGER + GLYPH_MS + PLAY_MS
     val outEnd = glyphs.length * OUT_STAGGER + OUT_MS
-    LaunchedEffect(reduceMotion, glyphs) {
-        rollOut.snapTo(0f)
+    val glassSampling = LocalGlassBackdropSampling.current
+    LaunchedEffect(reduceMotion, glyphs, glassSampling) {
+        rollOut.floatValue = 0f
         if (reduceMotion) {
-            rollIn.snapTo(inEnd)
+            rollIn.floatValue = inEnd
             return@LaunchedEffect
         }
-        rollIn.snapTo(0f)
-        rollIn.animateTo(inEnd, tween(inEnd.toInt(), easing = LinearEasing))
+        val frameGap = if (glassSampling) MOTION_FRAME_GAP_MS else 0L
+        suspend fun roll(to: Float, durationMs: Float, set: (Float) -> Unit) {
+            var start = Long.MIN_VALUE
+            while (true) {
+                val now = withFrameNanos { it }
+                if (start == Long.MIN_VALUE) start = now
+                val fraction = ((now - start) / 1_000_000f / durationMs).coerceIn(0f, 1f)
+                set(to * fraction)
+                if (fraction >= 1f) break
+                if (frameGap > 0L) delay(frameGap)
+            }
+        }
+        rollIn.floatValue = 0f
+        roll(inEnd, inEnd) { rollIn.floatValue = it }
         while (true) {
             delay(LOOP_PAUSE_MS)
-            rollOut.animateTo(outEnd, tween(outEnd.toInt(), easing = LinearEasing))
-            rollIn.snapTo(0f)
-            rollOut.snapTo(0f)
-            rollIn.animateTo(inEnd, tween(inEnd.toInt(), easing = LinearEasing))
+            roll(outEnd, outEnd) { rollOut.floatValue = it }
+            rollIn.floatValue = 0f
+            rollOut.floatValue = 0f
+            roll(inEnd, inEnd) { rollIn.floatValue = it }
         }
     }
 
@@ -149,8 +168,8 @@ fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Mo
                 maxLines = 1,
                 modifier = Modifier.graphicsLayer {
                     val span = size.height + 4.dp.toPx()
-                    val p = window(rollIn.value, index * GLYPH_STAGGER, GLYPH_MS)
-                    val q = window(rollOut.value, index * OUT_STAGGER, OUT_MS)
+                    val p = window(rollIn.floatValue, index * GLYPH_STAGGER, GLYPH_MS)
+                    val q = window(rollOut.floatValue, index * OUT_STAGGER, OUT_MS)
                     translationY = from * span * (1f - backOut(p)) - from * span * q * q
                 },
             )
@@ -158,8 +177,8 @@ fun ReplayYearButton(badge: ReplayYearBadge, height: Dp, modifier: Modifier = Mo
         Spacer(Modifier.width(height * 0.16f))
         Box(
             Modifier.graphicsLayer {
-                val p = window(rollIn.value, glyphs.length * GLYPH_STAGGER + GLYPH_MS / 2, PLAY_MS)
-                val q = window(rollOut.value, 0f, OUT_MS)
+                val p = window(rollIn.floatValue, glyphs.length * GLYPH_STAGGER + GLYPH_MS / 2, PLAY_MS)
+                val q = window(rollOut.floatValue, 0f, OUT_MS)
                 val s = (0.6f + 0.4f * backOut(p)) * (1f - q)
                 scaleX = s
                 scaleY = s
