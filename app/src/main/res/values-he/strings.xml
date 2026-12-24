@@ -1056,6 +1056,10 @@
     <string name="shelf_youtube_charts">מצעדי YouTube</string>
 
     <string name="sort_date_added_oldest">תאריך הוספה (מהישן לחדש)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
 
     <string name="sort_date_added_toggle">תאריך הוספה</string>
 

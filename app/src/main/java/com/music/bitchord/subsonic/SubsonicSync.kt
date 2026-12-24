@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import com.music.bitchord.data.model.ArtistRef
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -187,14 +188,19 @@ object SubsonicSync {
                     ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { t -> t.isNotBlank() } }
                     ?.joinToString(",")
                     .orEmpty()
+                val artistRefs = artistRefsOf(obj)
                 albumMbid[id] = mbid
                 if (genre.isNotBlank()) albumGenre[id] = genre
                 if (year > 0) albumYear[id] = year
                 SubAlbumRow(
                     id = id,
                     name = obj.str("name").orEmpty(),
-                    artist = obj.str("artist") ?: obj.str("displayArtist").orEmpty(),
-                    artistId = obj.str("artistId"),
+                    artist = obj.str("artist")?.takeIf { it.isNotBlank() }
+                        ?: obj.str("displayArtist")?.takeIf { it.isNotBlank() }
+                        ?: artistRefs.firstOrNull()?.name.orEmpty(),
+                    artistId = obj.str("artistId")?.takeIf { it.isNotBlank() }
+                        ?: obj.str("displayArtistId")?.takeIf { it.isNotBlank() }
+                        ?: artistRefs.firstOrNull()?.browseId,
                     coverArt = obj.str("coverArt"),
                     musicBrainzId = mbid,
                     year = year,
@@ -207,6 +213,7 @@ object SubsonicSync {
                     label = labels,
                     releaseTypes = releaseTypes,
                     playCount = obj.int("playCount") ?: 0,
+                    artistCredits = encodeArtistCredits(artistRefs),
                 )
             }
             // OpenSubsonic album info supplies the release MBID on servers
@@ -350,13 +357,13 @@ object SubsonicSync {
         fallbackYear: Int = 0,
     ): SubSongRow {
         val genre = genreOf(obj).ifBlank { fallbackGenre }
-        val artists = obj.arr("artists")
+        val artistRefs = artistRefsOf(obj)
         val primaryArtist = obj.str("artist")?.takeIf { it.isNotBlank() }
             ?: obj.str("displayArtist")?.takeIf { it.isNotBlank() }
-            ?: artists.firstOrNull()?.str("name").orEmpty()
+            ?: artistRefs.firstOrNull()?.name.orEmpty()
         val artistId = obj.str("artistId")?.takeIf { it.isNotBlank() }
-            ?: obj.str("displayArtistId")
-            ?: artists.firstOrNull()?.str("id")
+            ?: obj.str("displayArtistId")?.takeIf { it.isNotBlank() }
+            ?: artistRefs.firstOrNull()?.browseId
         return SubSongRow(
             id = id,
             title = obj.str("title").orEmpty(),
@@ -382,8 +389,16 @@ object SubsonicSync {
             path = obj.str("path"),
             played = obj.str("played")?.takeIf { it.isNotBlank() },
             comment = obj.str("comment").orEmpty(),
+            artistCredits = encodeArtistCredits(artistRefs),
         )
     }
+
+    private fun artistRefsOf(obj: JsonObject): List<ArtistRef> =
+        obj.arr("artists").mapNotNull { artist ->
+            val name = artist.str("name")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val id = artist.str("id")?.takeIf { it.isNotBlank() }
+            ArtistRef(name = name, browseId = id)
+        }.distinctBy { it.browseId ?: it.name }
 
     internal fun genreOf(obj: JsonObject): String {
         obj.str("genre")?.takeIf { it.isNotBlank() }?.let { return it }

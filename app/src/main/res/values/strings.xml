@@ -902,6 +902,10 @@
     <string name="sort_title_descending">Alphabetical (Z to A)</string>
     <string name="sort_date_added">Date added (newest first)</string>
     <string name="sort_date_added_oldest">Date added (oldest first)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
     <string name="sort_date_added_toggle">Date added</string>
     <string name="sort_date_modified">Date modified (newest first)</string>
     <string name="sort_default">Default order</string>

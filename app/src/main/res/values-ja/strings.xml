@@ -1035,6 +1035,10 @@
     <string name="select_all">すべて選択</string>
 
     <string name="sort_date_added_oldest">追加日（古い順）</string>
+    <string name="sort_release_date">リリース日（新しい順）</string>
+    <string name="sort_last_played">最終再生（新しい順）</string>
+    <string name="sort_play_count">再生回数（多い順）</string>
+    <string name="sort_random">ランダム</string>
 
     <string name="sort_date_added_toggle">追加日</string>
 

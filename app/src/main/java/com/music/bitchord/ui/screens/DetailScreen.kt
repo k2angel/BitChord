@@ -145,6 +145,7 @@ import dev.chrisbanes.haze.materials.HazeMaterials
 import com.music.bitchord.data.canvas.CanvasArtwork
 import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.canvas.CanvasRepository
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.CARD_ART_PX
@@ -311,6 +312,8 @@ fun DetailScreen(
     onPlay: (List<Song>) -> Unit,
     onSectionItemClick: (ShelfItem) -> Unit,
     onArtistClick: (String, String) -> Unit,
+    /** Release header credit when the album has several artists to choose from. */
+    onAlbumArtistsClick: ((List<ArtistRef>) -> Unit)? = null,
     onAddSuggested: (Song) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
@@ -608,6 +611,7 @@ fun DetailScreen(
                         onShuffle = { onShuffle(songs) },
                         // A folder's credit says where its tracks live, not who made them.
                         onArtistClick = onArtistClick.takeIf { folder == null },
+                        onAlbumArtistsClick = onAlbumArtistsClick.takeIf { folder == null },
                         onToggleLibrary = onToggleLibrary,
                         onDownloadAll = folder?.onDownload?.let { download -> { download(songs) } },
                     )
@@ -948,6 +952,7 @@ private fun ReleaseHeader(
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onArtistClick: ((String, String) -> Unit)?,
+    onAlbumArtistsClick: ((List<ArtistRef>) -> Unit)?,
     onToggleLibrary: (() -> Unit)?,
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
@@ -956,10 +961,21 @@ private fun ReleaseHeader(
         songs.size,
         if (page.type == BrowseType.ALBUM) songs.playtimeMinutes() else songs.playtime(),
     )
-    // Prefer the album artist from the local catalogue metadata; only fall
+    // Prefer the album artist(s) from the local catalogue metadata; only fall
     // back to the first track for pages that came without one.
-    val headerArtistId = page.albumArtist?.browseId ?: songs.firstOrNull()?.artistId
-    val headerArtistName = page.albumArtist?.name
+    val headerArtists = page.albumArtists.ifEmpty {
+        page.albumArtist?.let { listOf(it) }
+            ?: songs.firstOrNull()?.artists.orEmpty().ifEmpty {
+                songs.firstOrNull()?.let { song ->
+                    if (song.artist.isNotBlank()) listOf(ArtistRef(song.artist, song.artistId)) else emptyList()
+                }.orEmpty()
+            }
+    }
+    val headerArtistId = headerArtists.firstOrNull()?.browseId
+        ?: page.albumArtist?.browseId
+        ?: songs.firstOrNull()?.artistId
+    val headerArtistName = headerArtists.firstOrNull()?.name
+        ?: page.albumArtist?.name
         ?: songs.firstOrNull()?.artist.orEmpty()
     var artFailed by remember(page.thumbnailUrl) { mutableStateOf(false) }
     // A placeholder is a sleeve or it is nothing, as on the player: blown out
@@ -1097,11 +1113,14 @@ private fun ReleaseHeader(
                 modifier = Modifier
                     .padding(horizontal = HEADER_GUTTER)
                     .let { m ->
-                        if (headerArtistId == null || onArtistClick == null) {
-                            m
-                        } else {
-                            m.clip(RoundedCornerShape(6.dp))
+                        when {
+                            onAlbumArtistsClick != null && headerArtists.size > 1 -> m
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onAlbumArtistsClick(headerArtists) }
+                            headerArtistId != null && onArtistClick != null -> m
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable { onArtistClick(headerArtistId, headerArtistName) }
+                            else -> m
                         }
                     },
             )

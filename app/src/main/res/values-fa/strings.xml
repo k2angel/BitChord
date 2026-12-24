@@ -863,6 +863,10 @@
     <string name="sort_title_descending">الفبایی (ی تا الف / Z تا A)</string>
     <string name="sort_date_added">تاریخ افزودن (جدیدترین اول)</string>
     <string name="sort_date_added_oldest">تاریخ افزودن (قدیمی‌ترین اول)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
     <string name="sort_date_added_toggle">تاریخ افزودن</string>
     <string name="sort_date_modified">تاریخ ویرایش (جدیدترین اول)</string>
     <string name="sort_default">ترتیب پیش‌فرض</string>

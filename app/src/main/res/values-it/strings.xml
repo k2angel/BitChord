@@ -1038,6 +1038,10 @@
     <string name="subscribe">Iscriviti</string>
 
     <string name="sort_date_added_oldest">Data di aggiunta (meno recenti prima)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
 
     <string name="source_already_added">Già aggiunto come %1$s</string>
 

@@ -46,16 +46,15 @@ import com.music.bitchord.R
 import com.music.bitchord.data.ArtistPortraits
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.ROW_ART_PX
-import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.icons.SfIcons
 
 /**
  * Which of a collaboration's credited artists to open.
  *
- * The track menu's "Open artist" row has one slot but a byline can carry many
- * channels, so a song that credits more than one artist gets this card instead
- * of silently opening the lead. It is the same UIAlertController-shaped card as
+ * A song or release with more than one credited artist gets this card instead
+ * of silently opening the lead, whether the tap came from the player's credit
+ * line, the track menu, or an album header. It is the same UIAlertController-shaped card as
  * [SongInfoDialog] — centred title, song, hairline [AlertRule]s and a full-width
  * [AlertAction] to close — rather than a bottom sheet, because it opens from the
  * same menu and in the same window.
@@ -66,7 +65,8 @@ import com.music.bitchord.ui.icons.SfIcons
  */
 @Composable
 fun ArtistPickerDialog(
-    song: Song,
+    title: String,
+    subtitle: String?,
     artists: List<ArtistRef>,
     onPick: (ArtistRef) -> Unit,
     onDismiss: () -> Unit,
@@ -105,7 +105,7 @@ fun ArtistPickerDialog(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = song.title,
+                    text = title,
                     modifier = Modifier.padding(top = 4.dp),
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
                     color = onSurface,
@@ -113,9 +113,9 @@ fun ArtistPickerDialog(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (song.artist.isNotBlank()) {
+                if (!subtitle.isNullOrBlank()) {
                     Text(
-                        text = song.artist,
+                        text = subtitle,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.sp),
                         color = onSurface.copy(alpha = 0.6f),
                         textAlign = TextAlign.Center,

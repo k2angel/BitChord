@@ -837,6 +837,10 @@
     <string name="sort_title_descending">이름순 (내림차순)</string>
     <string name="sort_date_added">추가한 날짜 (최신순)</string>
     <string name="sort_date_added_oldest">추가한 날짜 (날짜순)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
     <string name="sort_date_added_toggle">추가한 날짜</string>
     <string name="sort_date_modified">변경한 날짜 (최신순)</string>
     <string name="sort_default">기본 순서</string>

@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.librarySkeleton
+import kotlin.random.Random
 
 /**
  * The signed-in library: the saved collections, as shelves of cards.
@@ -393,6 +395,7 @@ internal fun LibraryGridShelf(
                     onClick = { onItemClick(item) },
                     onLongPress = { onItemLongPress(item) },
                     isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    circularArtwork = item.isArtistItem(),
                 )
             }
             trailingCard?.let { card -> item(key = "trailing") { card() } }
@@ -436,10 +439,20 @@ fun LibraryGridPage(
     // immediately rather than waiting for the row underneath to be revisited.
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
+    val albumShelf = shelf.isAlbumShelf()
+    // Changing the order is asking to see the start of it; LazyGrid otherwise
+    // keeps the previous first card anchored wherever it landed in the new order.
+    LaunchedEffect(shelf.title, librarySort) {
+        gridState.scrollToItem(0)
+    }
+    // One shuffle per shelf view: recomposition must not reshuffle the grid
+    // while the listener is scrolling through it.
+    val randomSeed = remember(shelf.title, librarySort) { Random.nextInt() }
     // Pinning wins over the default order, but an explicit sort is a stronger,
     // more deliberate signal than a pin and is left to reorder the whole grid,
     // pinned cards included.
-    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists).sortedForLibrary(librarySort)
+    val sortedShelf = shelf.pinnedFirst(pinnedPlaylists)
+        .sortedForLibrary(librarySort, albumShelf, randomSeed)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -468,6 +481,7 @@ fun LibraryGridPage(
                     onLongPress = { onItemLongPress(item) },
                     modifier = Modifier.fillMaxWidth(),
                     isPinned = item.browseId != null && item.browseId in pinnedPlaylists,
+                    circularArtwork = item.isArtistItem(),
                 )
             }
         }
@@ -492,15 +506,63 @@ private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
 }
 
 /**
- * A card's title is all a Library shelf carries, so [LibrarySort.DEFAULT] is
- * the only option that isn't alphabetical — everything else sorts on it.
+ * Whether this shelf is the album shelf (or any shelf made of album cards) —
+ * the one kind that carries the date/play metadata the extra orders sort on.
  */
-private fun HomeShelf.sortedForLibrary(sort: LibrarySort): HomeShelf = when (sort) {
-    LibrarySort.DEFAULT -> this
-    LibrarySort.TITLE_ASC -> copy(items = items.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }))
-    LibrarySort.TITLE_DESC -> copy(
-        items = items.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title }),
-    )
+fun HomeShelf.isAlbumShelf(): Boolean =
+    title == "Albums" || items.any { it.browseId?.startsWith("al-") == true }
+
+/** Artist cards are drawn as circles in the Library's shelves and grids. */
+private fun ShelfItem.isArtistItem(): Boolean {
+    val id = browseId.orEmpty()
+    return id.startsWith("ar-") || id.startsWith("UC") || id.startsWith("label:")
+}
+
+private fun LibrarySort.isAlbumOnly(): Boolean = when (this) {
+    LibrarySort.DATE_ADDED, LibrarySort.RELEASE_DATE, LibrarySort.LAST_PLAYED,
+    LibrarySort.PLAY_COUNT, LibrarySort.RANDOM -> true
+    else -> false
+}
+
+/**
+ * Ordering for a Library "Show all" grid. Playlists only carry a title, so
+ * album-only orders leave them in their shelf order; album shelves add date
+ * added, release date, last played, play count and a stable shuffle.
+ */
+private fun HomeShelf.sortedForLibrary(
+    sort: LibrarySort,
+    albumShelf: Boolean,
+    randomSeed: Int,
+): HomeShelf {
+    if (!albumShelf && sort.isAlbumOnly()) return this
+    fun titleOrder(descending: Boolean) = if (descending) {
+        compareByDescending<ShelfItem> { it.title.lowercase() }
+    } else {
+        compareBy<ShelfItem> { it.title.lowercase() }
+    }
+    val sorted = when (sort) {
+        LibrarySort.DEFAULT -> return this
+        LibrarySort.TITLE_ASC -> items.sortedWith(titleOrder(descending = false))
+        LibrarySort.TITLE_DESC -> items.sortedWith(titleOrder(descending = true))
+        LibrarySort.DATE_ADDED -> items.sortedWith(
+            compareByDescending<ShelfItem> { it.addedAt.orEmpty() }
+                .then(titleOrder(descending = false)),
+        )
+        LibrarySort.RELEASE_DATE -> items.sortedWith(
+            compareByDescending<ShelfItem> { it.releaseDate.orEmpty() }
+                .then(titleOrder(descending = false)),
+        )
+        LibrarySort.LAST_PLAYED -> items.sortedWith(
+            compareByDescending<ShelfItem> { it.lastPlayed.orEmpty() }
+                .then(titleOrder(descending = false)),
+        )
+        LibrarySort.PLAY_COUNT -> items.sortedWith(
+            compareByDescending<ShelfItem> { it.playCount }
+                .then(titleOrder(descending = false)),
+        )
+        LibrarySort.RANDOM -> items.shuffled(Random(randomSeed))
+    }
+    return copy(items = sorted)
 }
 
 /** The library feed whose cards are the account's own — see [PlaylistShelf]. */

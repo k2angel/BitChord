@@ -495,6 +495,12 @@ data class ShelfItem(
     /** Release date / type from the local OpenSubsonic snapshot, when known. */
     val releaseDate: String? = null,
     val releaseType: String? = null,
+    /** Date added to the server library, ISO timestamp from the local snapshot. */
+    val addedAt: String? = null,
+    /** Latest play timestamp among the album's tracks in the local snapshot. */
+    val lastPlayed: String? = null,
+    /** Album play count (server count, or the sum of its track counts). */
+    val playCount: Int = 0,
 )
 
 /**
@@ -713,6 +719,8 @@ data class DetailPage(
     val recordLabel: String? = null,
     /** The album artist (may differ from the track artist on compilations). */
     val albumArtist: ArtistRef? = null,
+    /** Every credited album artist, in server order, when the snapshot has them. */
+    val albumArtists: List<ArtistRef> = emptyList(),
     /** Primary release type (album, single, ep, compilation, ...). */
     val albumType: String? = null,
     /** Server-side play count for this album. */

@@ -1047,6 +1047,10 @@
     <string name="shelf_youtube_charts">YouTube चार्ट्स</string>
 
     <string name="sort_date_added_oldest">जोड़े जाने की तारीख (पुराने पहले)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
 
     <string name="sort_date_added_toggle">जोड़े जाने की तारीख</string>
 

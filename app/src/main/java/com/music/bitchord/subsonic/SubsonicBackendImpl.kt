@@ -78,24 +78,53 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
-    private fun SubSongRow.toSong(setVideoId: String? = null): Song = Song(
-        videoId = id,
-        title = title.ifBlank { "Unknown title" },
-        artist = artist.ifBlank { "Unknown artist" },
-        thumbnailUrl = cover(coverArt),
-        durationText = formatDuration(durationSec),
-        artistId = artistId,
-        artists = if (artist.isNotBlank()) listOf(ArtistRef(artist, artistId)) else emptyList(),
-        albumId = albumId,
-        albumName = album.takeIf { it.isNotBlank() },
-        trackNumber = track.takeIf { it > 0 },
-        setVideoId = setVideoId,
-        albumMusicBrainzId = albumMusicBrainzId,
-        coverArtId = coverArt,
-        streamContentType = contentType.takeIf { it.isNotBlank() },
-    )
+    private fun SubSongRow.artistRefs(): List<ArtistRef> {
+        val decoded = decodeArtistCredits(artistCredits)
+        return if (decoded.isNotEmpty()) {
+            decoded
+        } else if (artist.isNotBlank()) {
+            listOf(ArtistRef(artist, artistId))
+        } else {
+            emptyList()
+        }
+    }
 
-    private fun SubAlbumRow.toItem(includeDate: Boolean = true): ShelfItem = ShelfItem(
+    private fun SubAlbumRow.artistRefs(): List<ArtistRef> {
+        val decoded = decodeArtistCredits(artistCredits)
+        return if (decoded.isNotEmpty()) {
+            decoded
+        } else if (artist.isNotBlank()) {
+            listOf(ArtistRef(artist, artistId))
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun SubSongRow.toSong(setVideoId: String? = null): Song {
+        val credits = artistRefs()
+        return Song(
+            videoId = id,
+            title = title.ifBlank { "Unknown title" },
+            artist = artist.ifBlank { "Unknown artist" },
+            thumbnailUrl = cover(coverArt),
+            durationText = formatDuration(durationSec),
+            artistId = artistId ?: credits.firstOrNull()?.browseId,
+            artists = credits,
+            albumId = albumId,
+            albumName = album.takeIf { it.isNotBlank() },
+            trackNumber = track.takeIf { it > 0 },
+            setVideoId = setVideoId,
+            albumMusicBrainzId = albumMusicBrainzId,
+            coverArtId = coverArt,
+            streamContentType = contentType.takeIf { it.isNotBlank() },
+        )
+    }
+
+    private fun SubAlbumRow.toItem(
+        includeDate: Boolean = true,
+        lastPlayed: String? = null,
+        effectivePlayCount: Int = playCount,
+    ): ShelfItem = ShelfItem(
         title = name,
         subtitle = artist,
         thumbnailUrl = cover(coverArt),
@@ -103,7 +132,27 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         browseId = id,
         releaseDate = releaseDate ?: year.takeIf { it > 0 }?.toString(),
         releaseType = primaryReleaseType(),
+        addedAt = created,
+        lastPlayed = lastPlayed,
+        playCount = effectivePlayCount,
     )
+
+    private data class AlbumStats(val lastPlayed: String?, val playCount: Int)
+
+    private fun SQLiteDatabase.albumStats(generation: Long): Map<String, AlbumStats> {
+        val sql = """SELECT albumId, MAX(played) AS lastPlayed, COALESCE(SUM(playCount), 0) AS plays
+            FROM songs WHERE generation=? AND albumId IS NOT NULL GROUP BY albumId"""
+        return rawQuery(sql, arrayOf(generation.toString())).use { c ->
+            val out = HashMap<String, AlbumStats>()
+            while (c.moveToNext()) {
+                val id = c.getString(0) ?: continue
+                val lastPlayed = if (c.isNull(1)) null else c.getString(1)?.takeIf { it.isNotBlank() }
+                out[id] = AlbumStats(lastPlayed, c.getInt(2))
+            }
+            out
+        }
+    }
+
 
     private fun SubArtistRow.toItem(): ShelfItem = ShelfItem(
         title = name,
@@ -1075,10 +1124,23 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 val songs = db.querySongsByIds(gen, saved)
                 val liked = songs.filter { it.starred }
                 LikeState.seedLiked(liked.mapTo(HashSet()) { it.id })
+                val albumStats = db.albumStats(gen)
                 val albums = db.queryAlbums(gen).filter { it.id in savedAlbumIds() }
                 val shelves = buildList {
                     if (albums.isNotEmpty()) {
-                        add(HomeShelf("Albums", albums.map { it.toItem(includeDate = false) }))
+                        add(
+                            HomeShelf(
+                                "Albums",
+                                albums.map { album ->
+                                    val s = albumStats[album.id]
+                                    album.toItem(
+                                        includeDate = false,
+                                        lastPlayed = s?.lastPlayed,
+                                        effectivePlayCount = maxOf(album.playCount, s?.playCount ?: 0),
+                                    )
+                                },
+                            ),
+                        )
                     }
                     if (songs.isNotEmpty()) {
                         add(
@@ -1117,13 +1179,27 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 items = listOf(likedShelfItem(db, gen, liked.size, liked.firstOrNull()?.coverArt)) +
                     playlistRows.map { it.toItem() },
             )
+            val albumStats = db.albumStats(gen)
             val albums = db.queryAlbums(gen)
             val artists = db.queryArtists(gen)
             val genres = db.queryGenres(gen)
             val songCount = allSongCount(db, gen)
             val shelves = buildList {
                 add(playlistsShelf)
-                if (albums.isNotEmpty()) add(HomeShelf("Albums", albums.map({ it.toItem() })))
+                if (albums.isNotEmpty()) {
+                    add(
+                        HomeShelf(
+                            "Albums",
+                            albums.map { album ->
+                                val s = albumStats[album.id]
+                                album.toItem(
+                                    lastPlayed = s?.lastPlayed,
+                                    effectivePlayCount = maxOf(album.playCount, s?.playCount ?: 0),
+                                )
+                            },
+                        ),
+                    )
+                }
                 if (artists.isNotEmpty()) add(HomeShelf("Artists", artists.map({ it.toItem() })))
                 if (genres.isNotEmpty()) {
                     add(
@@ -1255,6 +1331,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         val releaseDate: String? = null,
         val recordLabel: String? = null,
         val albumArtist: ArtistRef? = null,
+        val albumArtists: List<ArtistRef> = emptyList(),
         val albumType: String? = null,
         val albumPlayCount: Int? = null,
     )
@@ -1449,8 +1526,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     releaseDate = album.releaseDate
                         ?: album.year.takeIf { it > 0 }?.toString(),
                     recordLabel = album.label.realLabel(),
-                    albumArtist = album.artist.takeIf { it.isNotBlank() }
-                        ?.let { ArtistRef(it, album.artistId) },
+                    albumArtist = album.artistRefs().firstOrNull(),
+                    albumArtists = album.artistRefs(),
                     albumType = album.primaryReleaseType(),
                     albumPlayCount = album.playCount,
                 )
@@ -1471,6 +1548,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
             releaseDate = page.releaseDate,
             recordLabel = page.recordLabel,
             albumArtist = page.albumArtist,
+            albumArtists = page.albumArtists,
             albumType = page.albumType,
             albumPlayCount = page.albumPlayCount,
         )

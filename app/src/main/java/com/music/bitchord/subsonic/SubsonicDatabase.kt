@@ -5,6 +5,9 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.music.bitchord.data.model.ArtistRef
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -33,6 +36,7 @@ data class SubSongRow(
     val path: String?,
     val played: String?,
     val comment: String = "",
+    val artistCredits: String? = null,
 )
 
 data class SubAlbumRow(
@@ -52,6 +56,7 @@ data class SubAlbumRow(
     val label: String? = null,
     val releaseTypes: String = "",
     val playCount: Int = 0,
+    val artistCredits: String? = null,
 )
 
 data class SubArtistRow(
@@ -95,6 +100,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 contentType TEXT NOT NULL, musicBrainzId TEXT, albumMusicBrainzId TEXT,
                 starred INTEGER NOT NULL DEFAULT 0, playCount INTEGER NOT NULL DEFAULT 0,
                 created TEXT, path TEXT, played TEXT, comment TEXT NOT NULL DEFAULT '',
+                artistCredits TEXT,
                 PRIMARY KEY(generation, id))""",
         )
         db.execSQL(
@@ -104,7 +110,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 year INTEGER NOT NULL, genre TEXT NOT NULL, songCount INTEGER NOT NULL,
                 duration INTEGER NOT NULL, created TEXT, starred INTEGER NOT NULL DEFAULT 0,
                 releaseDate TEXT, label TEXT, releaseTypes TEXT NOT NULL DEFAULT '',
-                playCount INTEGER NOT NULL DEFAULT 0,
+                playCount INTEGER NOT NULL DEFAULT 0, artistCredits TEXT,
                 PRIMARY KEY(generation, id))""",
         )
         db.execSQL(
@@ -150,11 +156,11 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE songs ADD COLUMN comment TEXT NOT NULL DEFAULT ''")
         }
-        if (oldVersion >= 4) {
-            listOf("playlist_songs", "playlists", "artists", "albums", "songs", "meta").forEach {
-                db.execSQL("DROP TABLE IF EXISTS $it")
-            }
-            onCreate(db)
+        if (oldVersion < 5) {
+            // Keep the snapshot: credits fill in on the next sync, and existing
+            // single-artist rows fall back to artist / artistId until then.
+            db.execSQL("ALTER TABLE songs ADD COLUMN artistCredits TEXT")
+            db.execSQL("ALTER TABLE albums ADD COLUMN artistCredits TEXT")
         }
     }
 
@@ -239,8 +245,8 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         val sql = """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO songs(
             generation,id,title,artist,artistId,album,albumId,coverArt,duration,track,disc,
             year,genre,suffix,bitRate,size,contentType,musicBrainzId,albumMusicBrainzId,
-            starred,playCount,created,path,played
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+            starred,playCount,created,path,played,comment,artistCredits
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
         val stmt = db.compileStatement(sql)
         try {
             rows.forEach { r ->
@@ -270,6 +276,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 bindNullable(stmt, 23, r.path)
                 bindNullable(stmt, 24, r.played)
                 stmt.bindString(25, r.comment)
+                bindNullable(stmt, 26, r.artistCredits)
                 stmt.executeInsert()
             }
         } finally {
@@ -282,8 +289,9 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         val stmt = db.compileStatement(
             """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO albums(
                 generation,id,name,artist,artistId,coverArt,musicBrainzId,year,genre,
-                songCount,duration,created,starred,releaseDate,label,releaseTypes,playCount)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                songCount,duration,created,starred,releaseDate,label,releaseTypes,playCount,
+                artistCredits)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         )
         try {
             rows.forEach { r ->
@@ -305,6 +313,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 bindNullable(stmt, 15, r.label)
                 stmt.bindString(16, r.releaseTypes)
                 stmt.bindLong(17, r.playCount.toLong())
+                bindNullable(stmt, 18, r.artistCredits)
                 stmt.executeInsert()
             }
         } finally {
@@ -466,8 +475,36 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 4
+        private const val VERSION = 5
     }
+}
+
+internal fun encodeArtistCredits(artists: List<ArtistRef>): String? {
+    if (artists.isEmpty()) return null
+    val array = JSONArray()
+    artists.forEach { artist ->
+        val item = JSONObject()
+        item.put("id", artist.browseId ?: "")
+        item.put("name", artist.name)
+        array.put(item)
+    }
+    return array.toString()
+}
+
+internal fun decodeArtistCredits(raw: String?): List<ArtistRef> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val name = item.optString("name").trim()
+                if (name.isBlank()) continue
+                val id = item.optString("id").takeIf { it.isNotBlank() }
+                add(ArtistRef(name, id))
+            }
+        }
+    }.getOrDefault(emptyList())
 }
 
 internal fun Cursor.toSongRow(): SubSongRow = SubSongRow(
@@ -495,6 +532,7 @@ internal fun Cursor.toSongRow(): SubSongRow = SubSongRow(
     path = getStringOrNull("path"),
     played = getStringOrNull("played"),
     comment = getStringOrNull("comment").orEmpty(),
+    artistCredits = getStringOrNull("artistCredits"),
 )
 
 internal fun Cursor.toAlbumRow(): SubAlbumRow = SubAlbumRow(
@@ -514,6 +552,7 @@ internal fun Cursor.toAlbumRow(): SubAlbumRow = SubAlbumRow(
     label = getStringOrNull("label"),
     releaseTypes = getStringOrNull("releaseTypes").orEmpty(),
     playCount = getInt(getColumnIndexOrThrow("playCount")),
+    artistCredits = getStringOrNull("artistCredits"),
 )
 
 internal fun Cursor.toArtistRow(): SubArtistRow = SubArtistRow(

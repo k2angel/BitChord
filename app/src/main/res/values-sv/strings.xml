@@ -812,6 +812,10 @@
     <string name="sort_title_descending">Alfabetisk (Ö till A)</string>
     <string name="sort_date_added">Datum tillagt (nyast först)</string>
     <string name="sort_date_added_oldest">Datum tillagt (äldst först)</string>
+    <string name="sort_release_date">Release date (newest first)</string>
+    <string name="sort_last_played">Last played (most recent first)</string>
+    <string name="sort_play_count">Play count (most played first)</string>
+    <string name="sort_random">Random</string>
     <string name="sort_date_added_toggle">Datum tillagt</string>
     <string name="sort_date_modified">Datum ändrat (nyast först)</string>
     <string name="sort_default">Standardordning</string>

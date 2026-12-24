@@ -831,6 +831,7 @@ object YtMusicRepository {
         val releaseDate: String? = null,
         val recordLabel: String? = null,
         val albumArtist: ArtistRef? = null,
+        val albumArtists: List<ArtistRef> = emptyList(),
         val albumType: String? = null,
         val albumPlayCount: Int? = null,
     )

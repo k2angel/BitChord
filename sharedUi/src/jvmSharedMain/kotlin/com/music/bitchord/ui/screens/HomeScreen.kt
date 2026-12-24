@@ -1235,6 +1235,8 @@ internal fun ShelfCard(
     isPinned: Boolean = false,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
+    /** Artist cards in the Library are drawn with circular artwork. */
+    circularArtwork: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -1291,6 +1293,7 @@ internal fun ShelfCard(
                 icon = Icons.Rounded.Storage,
             )
             else -> {
+                val artShape = if (circularArtwork) CircleShape else RoundedCornerShape(12.dp)
                 var artFailed by remember(item.thumbnailUrl) {
                     mutableStateOf(item.thumbnailUrl.isNullOrBlank())
                 }
@@ -1298,8 +1301,8 @@ internal fun ShelfCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .thumbnailBorder(RoundedCornerShape(12.dp))
+                        .clip(artShape)
+                        .thumbnailBorder(artShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     if (artFailed) {

@@ -143,6 +143,7 @@ import com.music.bitchord.data.listentogether.partyQueueIndexOf
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnertubeParser
+import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.HomeLayout
 import com.music.bitchord.data.model.HomeSectionPref
@@ -155,7 +156,6 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.model.isUnresolvedSpotify
-import com.music.bitchord.data.model.openableArtists
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.data.model.withoutVideos
 import com.music.bitchord.data.model.UserPlaylist
@@ -337,6 +337,7 @@ import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.ui.screens.MoodGridPage
 import com.music.bitchord.ui.player.NowPlayingScreen
+import com.music.bitchord.ui.player.artistCredits
 import com.music.bitchord.ui.player.QueueAutoMixPill
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.ui.player.rememberMiniAutoMixArtwork
@@ -368,6 +369,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.music.bitchord.ui.player.LocalPlayerDock
 import com.music.bitchord.ui.player.PlayerDock
 import com.music.bitchord.ui.screens.DetailScreen
+import com.music.bitchord.ui.screens.isAlbumShelf
 import com.music.bitchord.ui.screens.sortedForDetail
 import com.music.bitchord.ui.screens.ExploreScreen
 import com.music.bitchord.ui.screens.LocalFolder
@@ -453,6 +455,15 @@ internal fun inPageOrder(shown: List<String>, page: List<String>): Boolean {
 internal fun <T> loadedWhole(songs: List<T>, continuation: String?): List<T> =
     if (continuation == null) songs else emptyList()
 
+
+/** Who a multi-artist "open artist" request offers to choose between. */
+private data class ArtistPickerRequest(
+    val title: String,
+    val subtitle: String?,
+    val artists: List<ArtistRef>,
+    /** Whether choosing a name closes the player, as the player's credit does. */
+    val closePlayerOnPick: Boolean,
+)
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -809,7 +820,7 @@ private fun BitChordApp(
     // Which credited artist of a collaboration to open, or null when the picker
     // is closed. Separate from [songActions] for the same reason as
     // [playlistTarget]: the menu closes behind the picker it hands over to.
-    var artistPickerTarget by remember { mutableStateOf<Song?>(null) }
+    var artistPickerTarget by remember { mutableStateOf<ArtistPickerRequest?>(null) }
     // The album whose complete track list is being added to selected playlists.
     var albumPlaylistTarget by remember { mutableStateOf<BrowseTarget?>(null) }
     var queuePlaylistSongs by remember { mutableStateOf<List<Song>?>(null) }
@@ -1993,6 +2004,51 @@ private fun BitChordApp(
     }
 
     /**
+     * Opens an artist page, resolving a name-only credit to the exact local
+     * artist when the row carried no id.
+     */
+    fun openArtist(artist: ArtistRef, closePlayerFirst: Boolean = false) {
+        if (closePlayerFirst) dismissPlayer()
+        val id = artist.browseId?.takeIf { it.isNotBlank() }
+        if (id != null) {
+            viewModel.openDetail(id, artist.name, context.getString(R.string.artist), null, BrowseType.ARTIST)
+            return
+        }
+        scope.launch {
+            val found = YtMusicRepository.findArtistPageId(artist.name).getOrNull()
+            if (found != null) {
+                viewModel.openDetail(found, artist.name, context.getString(R.string.artist), null, BrowseType.ARTIST)
+            } else {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.couldnt_find, artist.name),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Opens the chosen artist straight away, or asks which one when a song or
+     * release credits more than one.
+     */
+    fun chooseArtist(
+        title: String,
+        subtitle: String?,
+        artists: List<ArtistRef>,
+        closePlayerOnPick: Boolean = false,
+    ) {
+        val unique = artists
+            .filter { it.name.isNotBlank() }
+            .distinctBy { it.browseId?.takeIf { id -> id.isNotBlank() } ?: it.name.lowercase() }
+        if (unique.size > 1) {
+            artistPickerTarget = ArtistPickerRequest(title, subtitle, unique, closePlayerOnPick)
+        } else {
+            unique.firstOrNull()?.let { openArtist(it, closePlayerOnPick) }
+        }
+    }
+
+    /**
      * A whole album, playlist or library list onto the queue in one go.
      *
      * [next] picks which of the two positions the single-track menu already
@@ -2882,45 +2938,23 @@ private fun BitChordApp(
                     BrowseType.ALBUM,
                 )
             },
-            // A credit with a channel id opens that channel straight away.
-            // YouTube does not give one to every credited artist - on a two-artist
-            // track it linked only the first, and neither the byline nor the
-            // album header had the second - so the rest go by name, through a
-            // lookup that opens a page only when the answer is that name
-            // exactly. Otherwise nothing opens, which beats opening a stranger.
+            // A collaboration gets the picker, whether the tap landed on one
+            // name in the byline or on the whole credit line. Single-artist
+            // tracks open their page straight away, resolving a name-only
+            // credit through the same exact-name lookup as before.
             //
             // No artwork: this track's cover isn't the artist's
             // picture, and the page fills its own in once loaded.
             onOpenArtist = { id, name ->
-                dismissPlayer()
-                if (id != null) {
-                    viewModel.openDetail(
-                        id,
-                        name,
-                        context.getString(R.string.artist),
-                        null,
-                        BrowseType.ARTIST,
-                    )
-                } else {
-                    scope.launch {
-                        val found = YtMusicRepository.findArtistPageId(name).getOrNull()
-                        if (found != null) {
-                            viewModel.openDetail(
-                                found,
-                                name,
-                                context.getString(R.string.artist),
-                                null,
-                                BrowseType.ARTIST,
-                            )
-                        } else {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.couldnt_find, name),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                }
+                val credits = artistCredits(displayedSong.artist, displayedSong.artists, displayedSong.artistId)
+                    .map { ArtistRef(it.name, it.browseId) }
+                    .ifEmpty { listOf(ArtistRef(name, id)) }
+                chooseArtist(
+                    title = displayedSong.title,
+                    subtitle = displayedSong.artist,
+                    artists = credits,
+                    closePlayerOnPick = true,
+                )
             },
             onOpenPlaybackSource = openSource@{
                 val sourceType = displayedSong.playbackSourceType ?: PlaybackSourceType.QUEUE
@@ -3156,7 +3190,14 @@ private fun BitChordApp(
                                     contentPadding = listPadding,
                                 )
                             } else if (pageRoute is AppRoute.LibraryShowAll) {
-                                pageRoute.shelf.let { shelf ->
+                                val routeShelf = pageRoute.shelf
+                                // Keep the grid live as the Library feed refreshes so
+                                // album date/play orders read current local stats
+                                // rather than the snapshot taken when it was opened.
+                                val liveShelf = (libraryState as? UiState.Success)
+                                    ?.data?.shelves?.firstOrNull { it.title == routeShelf.title }
+                                    ?: routeShelf
+                                liveShelf.let { shelf ->
                                     LibraryGridPage(
                                         shelf = shelf,
                                         gridState = libraryShowAllGridState,
@@ -3537,6 +3578,13 @@ private fun BitChordApp(
                                         }
                                         viewModel.openDetail(id, name, subtitle, null, BrowseType.ARTIST)
                                     },
+                                    onAlbumArtistsClick = { artists ->
+                                        chooseArtist(
+                                            title = page.title,
+                                            subtitle = page.albumArtist?.name ?: page.subtitle,
+                                            artists = artists,
+                                        )
+                                    },
                                     onAddSuggested = { song -> viewModel.addSuggestedSong(page.browseId, song) },
                                     // Saving is an account action, so it isn't offered to a
                                     // guest at all — same as the like and add-to-playlist rows
@@ -3916,7 +3964,14 @@ private fun BitChordApp(
                                     // does nothing; see [onBrowseLongPress].
                                     onShelfItemLongPress = onBrowseLongPress,
                                     onNewPlaylist = { creatingPlaylist = true },
-                                    onShowAll = { shelf -> navigator.push(AppRoute.LibraryShowAll(shelf)) },
+                                    onShowAll = { shelf ->
+                                        navigator.push(AppRoute.LibraryShowAll(shelf))
+                                        if (shelf.isAlbumShelf()) {
+                                            // Local snapshot read: refreshes album
+                                            // dates/counts before the grid settles.
+                                            viewModel.refresh(MainViewModel.Feed.LIBRARY)
+                                        }
+                                    },
                                     replay = {
                                         LibraryReplayEntry(
                                             cards = replayCards,
@@ -4215,6 +4270,16 @@ private fun BitChordApp(
                                 // the one thing a playlist or album card carries: a
                                 // title.
                                 if (route is AppRoute.LibraryShowAll) {
+                                    val albumShelf = route.shelf.isAlbumShelf()
+                                    val sortOptions = if (albumShelf) {
+                                        LibrarySort.entries
+                                    } else {
+                                        listOf(
+                                            LibrarySort.DEFAULT,
+                                            LibrarySort.TITLE_ASC,
+                                            LibrarySort.TITLE_DESC,
+                                        )
+                                    }
                                     Box {
                                         IconButton(onClick = { librarySortMenuOpen = true }) {
                                             Icon(
@@ -4227,7 +4292,7 @@ private fun BitChordApp(
                                             expanded = librarySortMenuOpen,
                                             onDismissRequest = { librarySortMenuOpen = false },
                                         ) {
-                                            LibrarySort.entries.forEach { option ->
+                                            sortOptions.forEach { option ->
                                                 DropdownMenuItem(
                                                     text = { Text(option.localizedLabel()) },
                                                     trailingIcon = if (option == librarySort) {
@@ -4807,18 +4872,14 @@ private fun BitChordApp(
                 onOpenArtist = { credited ->
                     // One credit has one page; a collaboration has one per
                     // name, and the menu row alone cannot say which was meant.
-                    // Hand the whole list to a picker rather than opening the
-                    // lead and leaving the rest unreachable.
-                    if (credited.size > 1) {
-                        songActions = null
-                        artistPickerTarget = song
-                    } else {
-                        credited.firstOrNull()?.let { only ->
-                            only.browseId?.let { id ->
-                                openPage(id, only.name, context.getString(R.string.artist), BrowseType.ARTIST)
-                            }
-                        }
-                    }
+                    // Hand the whole list to the same picker the player uses.
+                    songActions = null
+                    chooseArtist(
+                        title = song.title,
+                        subtitle = song.artist,
+                        artists = credited,
+                        closePlayerOnPick = true,
+                    )
                 },
                 // The player backfills its own track; any other row is
                 // looked up as the menu opens — see `needsLinks` above.
@@ -5251,21 +5312,13 @@ private fun BitChordApp(
         // menu's own row does, with the player taken down first.
         artistPickerTarget?.let { target ->
             ArtistPickerDialog(
-                song = target,
-                artists = target.openableArtists(),
+                title = target.title,
+                subtitle = target.subtitle,
+                artists = target.artists,
                 onDismiss = { artistPickerTarget = null },
                 onPick = { artist ->
                     artistPickerTarget = null
-                    artist.browseId?.let { id ->
-                        dismissPlayer()
-                        viewModel.openDetail(
-                            browseId = id,
-                            title = artist.name,
-                            subtitle = context.getString(R.string.artist),
-                            thumbnailUrl = null,
-                            type = BrowseType.ARTIST,
-                        )
-                    }
+                    openArtist(artist, closePlayerFirst = target.closePlayerOnPick)
                 },
             )
         }
@@ -6377,6 +6430,11 @@ private fun LibrarySort.localizedLabel(): String = when (this) {
     LibrarySort.DEFAULT -> stringResource(R.string.sort_default)
     LibrarySort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
     LibrarySort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
+    LibrarySort.DATE_ADDED -> stringResource(R.string.sort_date_added)
+    LibrarySort.RELEASE_DATE -> stringResource(R.string.sort_release_date)
+    LibrarySort.LAST_PLAYED -> stringResource(R.string.sort_last_played)
+    LibrarySort.PLAY_COUNT -> stringResource(R.string.sort_play_count)
+    LibrarySort.RANDOM -> stringResource(R.string.sort_random)
 }
 
 /**

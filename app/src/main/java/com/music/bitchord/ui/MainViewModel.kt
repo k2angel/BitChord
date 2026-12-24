@@ -3082,6 +3082,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var releaseDate: String? = null
             var recordLabel: String? = null
             var albumArtist: com.music.bitchord.data.model.ArtistRef? = null
+            var albumArtists: List<com.music.bitchord.data.model.ArtistRef> = emptyList()
             var albumType: String? = null
             var albumPlayCount: Int? = null
             val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(browseId)
@@ -3170,6 +3171,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             releaseDate = page.releaseDate
                             recordLabel = page.recordLabel
                             albumArtist = page.albumArtist
+                            albumArtists = page.albumArtists
                             albumType = page.albumType
                             albumPlayCount = page.albumPlayCount
                             if (page.songs.isEmpty()) {
@@ -3208,6 +3210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         releaseDate = releaseDate,
                         recordLabel = recordLabel,
                         albumArtist = albumArtist,
+                        albumArtists = albumArtists,
                         albumType = albumType,
                         albumPlayCount = albumPlayCount,
                     )
