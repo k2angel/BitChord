@@ -27,10 +27,11 @@ Rows that predate v5 or have no array fall back to the single `artist` /
 `LibrarySort` adds `DATE_ADDED`, `RELEASE_DATE`, `LAST_PLAYED`, `PLAY_COUNT`
 and `RANDOM` alongside the existing default/title orders. The sort menu shows
 the extra options only for album shelves; playlist shelves keep the title
-orders. Library album shelves and grids keep their existing default order;
-`RELEASE_DATE` remains an explicit option. Artist/label discographies sort
-newest release date first (falling back to year). The Library "Show all" sort
-menu is drawn on the same frosted panel as the release-page sort menu.
+orders. Library album shelves and grids, artist/label discographies and album
+download/genre lists sort by release date descending (year fallback) with
+album title descending as the tie-breaker. `RELEASE_DATE` remains an explicit
+option with the same ordering. The Library "Show all" sort menu is drawn on
+the same frosted panel as the release-page sort menu.
 
 `ShelfItem` carries the metadata `LibraryScreen.sortedForLibrary` needs:
 
