@@ -82,5 +82,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "BitChord $RELEASE_TAG" \
-            --notes "OpenSubsonic fork of BitChord for a personal epoupon/lms server. Package: com.k2angel.bitchord. Tested only with epoupon/lms; personal vibe-coded fork with no support guarantee."
+            --generate-notes
         fi
