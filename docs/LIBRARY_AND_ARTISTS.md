@@ -69,13 +69,17 @@ fills the fields those screens use:
 - `getArtistInfo2.similarArtist` is stored and rendered as the
   "Similar artists" shelf on artist/album-artist pages (omitted offline);
   Japanese displays it as `おすすめのアーティスト`.
+- In Subsonic mode the player's output label uses `this_phone` ("This phone")
+  rather than passing the server login name into `personal_phone`.
 - Discography cards use BitChord's standard subtitle formats: localized year
   (`2026年`) for albums and `Single/EP • year` for singles/EPs. Search/browse
   rows use `Release type • artist • year`, with Japanese section title
   `シングルと EP`. Previously unlocalized backend labels stay as they were.
-- The album detail screen keeps BitChord's existing header/subtitle and
-  metadata handling (artist credit from the header line, release type/year/
-  track count/playtime) and its album Overview section.
+- The album detail screen uses BitChord's standard `headerLines` and
+  `ReleaseHeader` handling: the backend supplies the standard
+  `artist • Album/Single/EP • year` subtitle, so the credit and metadata lines
+  are produced by BitChord's normal parser, with hours+minutes playtime. The
+  album Overview section remains.
 
 - Artists without top tracks still resolve through their albums; label pages
   use all tracks from the label's albums for the same Play/Shuffle list while
