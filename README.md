@@ -1,159 +1,151 @@
-<div align="center">
+# BitChord — OpenSubsonic / epoupon.lms fork
 
-<br/>
-<br/>
+A personal fork of [BitChord](https://github.com/TeamBitChord/BitChord) that turns the Android app into an OpenSubsonic music player for an [epoupon/lms](https://github.com/epoupon/lms) server.
 
-<img src="Logo.png" alt="BitChord app icon" width="200" />
+<p align="center">
+  <img src="Logo.png" alt="BitChord app icon" width="160" />
+</p>
 
-# BitChord
+## Important notice
 
-### Aesthetic YouTube Music Client
+- **Personal fork.** This repository is my private/personal fork of BitChord. It is not an official upstream BitChord release, and I do not provide general support or guarantees for other people's servers or devices.
+- **Only tested and supported with epoupon/lms.** The only server this fork has been built and tested against is a single **epoupon/lms** server exposed through **OpenSubsonic**. Other OpenSubsonic servers may work, but they are untested and unsupported.
+- **Vibe coded.** Most of the changes here were written with heavy AI/coding-agent assistance — "vibe coding" — against my own library and device. The code builds and the app works for my use case, but expect rough edges, and do not treat this as production-grade software.
+- **Not affiliated with epoupon/lms, BitChord upstream, or YouTube/Google.** Use at your own risk and make sure your setup complies with the licenses and terms that apply to you.
 
-<br/>
+## What this fork adds and changes
 
-[![Latest release](https://img.shields.io/github/v/release/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![License](https://img.shields.io/github/license/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/blob/main/LICENSE)
-[![Downloads](https://img.shields.io/github/downloads/kushagrasinghx/BitChord/total?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![Listening now](https://api.bitchord.kushagrasingh.in/api/stats/live/badge.svg)](https://api.bitchord.kushagrasingh.in/api/stats/live)
+The app keeps BitChord's UI, player, local playback, downloads, Cast, lyrics, Discord Rich Presence and Replay features, while replacing the catalog with a local OpenSubsonic snapshot.
 
-<br/>
+### OpenSubsonic backend
 
-[**Download**](#download) · [**Features**](#features) · [**Contributing**](#contributing) · [**Support**](#support) · [**Disclaimer**](#disclaimer)
+- Single OpenSubsonic server configured with username plus either **API key** or **password** authentication.
+- Credentials are stored in encrypted preferences (`AuthStore`), never in the SQLite database, logs, or Replay data.
+- Full manual library sync into a local SQLite snapshot:
+  - artists, albums, songs, playlists, credits, release metadata, favourites and play counts;
+  - atomic generation-based sync: a failed or cancelled sync leaves the previous snapshot intact;
+  - progress reporting while the sync continues in the background.
+- Optional fallback server URL:
+  - primary server URL is preferred on Wi-Fi;
+  - fallback URL is preferred when Wi-Fi is unavailable;
+  - automatic request failover between primary and fallback.
+- Cleartext HTTP is allowed only for the configured server origins.
 
-<br/>
+### Catalog, library and detail pages
 
-<a href="https://fmhy.net/mobile#youtube-music" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/available/fmhy/cozy.svg" alt="Featured on FMHY" height="55"/></a>
-<a href="https://trendshift.io/repositories/177639?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-177639" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/177639" alt="kushagrasinghx%2FBitChord | Trendshift" width="250" height="55"/></a>
+- Home, Explore, Search, Radio, Library and playlists are backed by the synced OpenSubsonic library.
+- Standard BitChord album, artist, album-artist, label and song detail screens are populated from the snapshot.
+- Album header metadata and discographies use BitChord's standard localized subtitles and release-type/year formatting.
+- Multi-artist support:
+  - stores OpenSubsonic `artists` arrays on songs and albums;
+  - tapping a credit with multiple artists opens an artist picker instead of guessing the first one.
+- Artist and label pages show albums, singles/EPs, top songs and similar artists from `getArtistInfo2`.
+- Album pages include the Overview section with record label, release type, play count and release date.
+- Library improvements:
+  - album sort orders: default alphabetical, title A–Z/Z–A, date added, release date, last played, play count and random;
+  - explicit release-date sorting uses release date descending, then album title descending;
+  - frosted sort menu consistent with the album page;
+  - circular artist cards in the Library;
+  - search in every Library "Show all" grid, filtering cards by title or subtitle.
 
-</div>
+### Playback, downloads and offline mode
 
-> [!IMPORTANT]
-> BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
+- Streams and downloads come from the configured OpenSubsonic server through the existing BitChord playback pipeline.
+- Quality selection maps to OpenSubsonic streaming:
+  - raw / lossless passthrough where supported;
+  - transcoded bitrate limits for lower quality settings.
+- Existing local playback, downloaded files, Cast, equalizer, crossfade and other player features remain available.
+- Manual scrobbles are submitted back to the server; played state/counts are updated locally.
+- Offline mode with three toggles:
+  - manual offline;
+  - offline when Wi-Fi is disconnected;
+  - offline when a VPN is connected.
+- While offline, Home, Library, Search, Explore, Radio, History and detail pages are limited to downloaded content, and network scrobbling/prefetch is skipped.
 
----
+### Lyrics, metadata, Replay and Discord
 
-<div align="center">
+- Lyrics priority:
+  1. OpenSubsonic `getLyricsBySongId`;
+  2. embedded lyrics in downloaded files;
+  3. existing fallback providers.
+- Song info, album overview and metadata screens read from the OpenSubsonic snapshot.
+- Replay:
+  - imports the server's aggregate `playCount` / `played` history on startup and after sync;
+  - avoids double counting locally submitted scrobbles;
+  - uses artist artwork from the snapshot;
+  - shows album artists rather than individual track artists for compilation albums.
+- Discord Rich Presence:
+  - uses public Cover Art Archive artwork resolved from album MusicBrainz IDs;
+  - authenticated Subsonic cover URLs are never sent to Discord.
 
-<img src="Banner.png" alt="BitChord banner" width="100%" />
+### Disabled or unsupported upstream services
 
-<h1><a id="features"></a>Features</h1>
+The YouTube Music catalog is not used at runtime when the OpenSubsonic backend is active. Other upstream services that are not part of this personal setup — including Spotify/Canvas integration, Drive backup, add-ons and external scrobbling/account integrations — are not supported by this fork.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
+## Requirements
 
-#### Playback
-- **Search, browse and play** anything available on YouTube Music.
-- **Hi-Res lossless audio** — FLAC/ALAC from a configured module source, with YouTube Music as fallback.
-- **Gapless playback with true crossfade**, adjustable 0–12s.
-- **Automix [Beta]** — DJ-style transitions with beat-matching and tempo-stretching.
-- **Offline downloads** — save tracks with embedded metadata.
-- **Local music library** integration.
-- **Background playback** via a proper foreground media session.
-- **Apple-like lyrics animation** — credit to [binimum](https://github.com/binimum/am-lyrics).
+- Android device (the fork builds the `app` module only).
+- An **epoupon/lms** server with its OpenSubsonic API enabled.
+- The server URL (and optionally a fallback URL, e.g. a Tailscale/LAN pair).
+- Username and either an API key or password.
+- For building: JDK 17 and the Android SDK, or the included Nix dev environment.
 
-#### Connectivity & Accounts
-- **Sign in with your Google account** for personalized content.
-- **Spotify integration** — connect your account to play your playlists and Liked Songs.
-- **Discord Rich Presence** — in-app login, live track/artist/album and progress.
-- **Scrobbling** to Last.fm and ListenBrainz.
-- **Pluggable sources** — add, edit, test and health-check module sources.
-- **Proxy support** — HTTP and SOCKS5 proxies with optional authentication, plus per-source overrides. [Details](docs/PROXY.md).
+## Build
 
-    </td>
-    <td width="50%" valign="top">
+The repository includes a Nix flake for the JDK, Android SDK, NDK and Gradle toolchain:
 
-#### Experience
-- **Animated album canvas** — motion artwork on the now-playing screen.
-- **Word-synced lyrics** — word/syllable-level highlighting from multiple sources.
-- **Lyrics providers** — credit to [lrc.red](https://lrc.red), [BiniLyrics](https://github.com/binimum), [BetterLyrics](https://github.com/better-lyrics/better-lyrics), [LyricsPlus](https://github.com/ibratabian17/YouLyPlus), [SimpMusic](https://github.com/maxrave-dev/SimpMusic), [Unison](https://unison.boidu.dev), [Megalobiz](https://www.megalobiz.com), [KuGou](https://www.kugou.com), [LRCLIB](https://lrclib.net) and [Genius](https://genius.com).
-- **Dynamic, artwork-driven theming** — Material palette extracted from album art.
-- **Frosted-glass UI** — Telegram-style translucent bars via Haze, Material 3 theming.
+```bash
+nix develop --command ./gradlew :app:assembleDevDebug
+```
 
-#### Controls & Tweaks
-- **Per-network audio quality** — separate quality ceilings for Wi-Fi and mobile data.
-- **Playback speed control** (0.5×–2.0×) and **skip silence**.
-- **Sleep timer** — fixed presets or "stop after this track".
-- **System equalizer** integration.
-- **Bit-perfect USB exclusive output** — sends lossless tracks to a USB DAC unchanged, at each track's own rate and bit depth. Thanks to [Mornye](https://github.com/mornyeapp/Mornye) for the reference.
-- **Stats for nerds** — codec, bit depth, sample rate, and more on the now-playing screen.
+Run unit tests:
 
-    </td>
-  </tr>
-</table>
+```bash
+nix develop --command ./gradlew :app:testDevDebugUnitTest :sharedUi:jvmTest
+```
 
-</div>
+Install the debug APK with `adb`:
 
----
+```bash
+adb install -r app/build/outputs/apk/dev/debug/app-dev-arm64-v8a-debug.apk
+```
 
-<div align="center">
+The desktop, TV and Wear modules are not part of this fork's build or support scope.
 
-<h1><a id="download"></a>Download</h1>
+## Setup
 
-<a href="https://github.com/kushagrasinghx/BitChord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
+1. Install the APK.
+2. Complete the first-run setup with your epoupon/lms Server URL, optional fallback URL, username and API key/password.
+3. Test the connection and run a library sync.
+4. Optionally configure the offline-mode toggles in the main settings.
+5. Start playing from your synced library.
 
-Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
+If the server URL, credentials or snapshot changes, run a manual sync again from the server settings.
 
-On Windows, macOS, Linux or the web? Get **[BitChord for PC](https://github.com/TeamBitChord/BitChord-PC)**.
+## Documentation
 
+Detailed implementation and behavior notes are in [`docs/README.md`](docs/README.md):
 
-</div>
+- [OpenSubsonic backend](docs/OPENSUBSONIC.md)
+- [Playback, downloads and Cast](docs/PLAYBACK_DOWNLOADS.md)
+- [Lyrics and metadata](docs/LYRICS_METADATA.md)
+- [Library and artists](docs/LIBRARY_AND_ARTISTS.md)
+- [Discord Rich Presence](docs/DISCORD_RPC.md)
+- [Replay](docs/REPLAY.md)
+- [Offline mode and fallback](docs/OFFLINE_AND_FALLBACK.md)
+- [Build and upstream maintenance](docs/BUILD_AND_UPSTREAM.md)
 
----
+## Known limitations
 
-<div align="center">
+- Tested only with a single **epoupon/lms** server over OpenSubsonic; no other servers are supported.
+- One configured server at a time (plus its optional fallback URL), not a multi-server catalog.
+- OpenSubsonic has no portable listen-event log, so Replay imports server play counts and attributes them to the last-played timestamp. This is approximate.
+- Playlist updates follow LMS's flat, index-based playlist API; reordering is done by rewriting the playlist entries.
+- Some external-service entry points inherited from upstream may remain visible or disabled depending on the screen; they are not supported by this fork.
+- This is AI-assisted personal software with no support guarantee.
 
-<h1><a id="contributing"></a>Contributing</h1>
+## Credits and license
 
-We welcome contributions to BitChord! Please review our [Contributing Guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md) before submitting a Pull Request.
+This project is a fork of [BitChord](https://github.com/TeamBitChord/BitChord). Thanks to the BitChord authors and contributors for the original app, and to [epoupon/lms](https://github.com/epoupon/lms) for the music server this fork is built around.
 
-[**Contributing Guide**](CONTRIBUTING.md) · [**Code of Conduct**](CODE_OF_CONDUCT.md) · [**Maintainers**](MAINTAINERS.md) · [**Additional Docs**](ADDITIONAL.md)
-
-### Thanks to all contributors ❤
-
-<a href="https://github.com/kushagrasinghx/BitChord/graphs/contributors">
-  <img src="https://raw.githubusercontent.com/kushagrasinghx/BitChord/contributors/contributors.svg" />
-</a>
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="support"></a>Support</h1>
-
-BitChord is free and always will be — if it's earned a spot in your rotation, you can chip in here:
-
-<a href="https://ko-fi.com/kushagrasinghx" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/donate/kofi-singular-alt/cozy.svg" alt="Support me on Ko-fi" height="55"/></a>
-<a href="https://paypal.me/kuxhagrasingh" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/donate/paypal-plural/cozy.svg" alt="Support us on PayPal" height="55"/></a>
-
-<br/>
-<img src="upi_support.jpg" alt="UPI Support" width="250" />
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="disclaimer"></a>Disclaimer & Legal Notice</h1>
-
-BitChord is an independent, community-driven third-party audio player and client. It is **not** associated with Google LLC, YouTube Music, Deezer, Telegram, or any of their parent companies.
-
-* **No Media Hosting:** BitChord does not host, upload, or store copyrighted music files. It operates strictly as an interface to scan local device storage or stream media directly from public, public-facing, or user-authenticated APIs.
-* **Fair Use & API Usage:** This software is created solely for personal research, educational, and fair-use purposes. The user is entirely responsible for ensuring their usage aligns with their local copyright laws and YouTube Terms of Service.
-* **No Ad-Blocking Guarantee:** While BitChord focuses on providing a clean listening environment, it does not guarantee permanent bypasses or modifications to commercial third-party platform conditions.
-* **Copyleft:** BitChord is free software under the GPLv3. The license does not let anyone forbid others from selling or redistributing copies, but any distribution must come with the Corresponding Source under the same license.
-
-</div>
-
----
-
-<div align="center">
-
-<h1><a id="license"></a>License</h1>
-
-This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
-
-</div>
+Licensed under the **GNU General Public License v3.0 (GPLv3)**. See [LICENSE](LICENSE).
