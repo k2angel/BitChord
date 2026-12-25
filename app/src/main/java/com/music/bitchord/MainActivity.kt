@@ -734,6 +734,7 @@ private fun BitChordApp(
     var editingPartyServer by remember { mutableStateOf(false) }
     var editingSignatureApi by remember { mutableStateOf(false) }
     var librarySortMenuOpen by remember { mutableStateOf(false) }
+    var librarySearching by remember { mutableStateOf(false) }
     var showLyricsSources by remember { mutableStateOf(false) }
     var showHomeLayoutEditor by remember { mutableStateOf(false) }
     var showAppLanguage by remember { mutableStateOf(false) }
@@ -903,7 +904,10 @@ private fun BitChordApp(
     val detailActiveShelf = artistShelfRoute?.shelf
     /** The route on screen, or null when a release page or a tab is. */
     val route = visibleEntry?.route
-    LaunchedEffect(route) { librarySortMenuOpen = false }
+    LaunchedEffect(route) {
+        librarySortMenuOpen = false
+        librarySearching = false
+    }
     /**
      * The release page at the top of its stack, whether or not a route
      * covers it. Most things want [detail] — the one actually on screen.
@@ -3212,6 +3216,7 @@ private fun BitChordApp(
                                             null
                                         },
                                         contentPadding = listPadding,
+                                        searching = librarySearching,
                                     )
                                 }
                             } else if (pageRoute == AppRoute.Moods) {
@@ -4266,11 +4271,19 @@ private fun BitChordApp(
                                     }
                                 }
                                 // Left of the account photo, and only on a Library
-                                // "Show all" grid — the same control the Downloads
-                                // folder offers (see `LocalSearchField`), adapted to
-                                // the one thing a playlist or album card carries: a
-                                // title.
+                                // "Show all" grid: filter the cards by title or
+                                // subtitle, and reorder them the same way the
+                                // release page's sort menu does.
                                 if (route is AppRoute.LibraryShowAll) {
+                                    IconButton(onClick = { librarySearching = !librarySearching }) {
+                                        Icon(
+                                            if (librarySearching) Icons.Rounded.Close else BitChordIcons.Search,
+                                            contentDescription = stringResource(
+                                                if (librarySearching) R.string.close_search else R.string.search_this_list,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
                                     IconButton(onClick = { librarySortMenuOpen = true }) {
                                         Icon(
                                             Icons.Rounded.Sort,
@@ -5888,6 +5901,9 @@ private fun BitChordApp(
         }
 
         val librarySortRoute = route as? AppRoute.LibraryShowAll
+        if (librarySearching && librarySortRoute != null) {
+            BackHandler { librarySearching = false }
+        }
         if (librarySortMenuOpen && librarySortRoute != null) {
             BackHandler { librarySortMenuOpen = false }
             val sortOptions = if (librarySortRoute.shelf.isAlbumShelf()) {

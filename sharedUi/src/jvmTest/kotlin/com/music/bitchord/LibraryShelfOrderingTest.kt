@@ -2,7 +2,10 @@ package com.music.bitchord
 
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.ui.screens.matchesLibrarySearch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryShelfOrderingTest {
@@ -28,6 +31,22 @@ class LibraryShelfOrderingTest {
         val reordered = pinnedItems + shelf.items.filter { it !in pinnedItems.toSet() }
 
         assertEquals(listOf(p3, p1, p2), reordered)
+    }
+
+    @Test
+    fun `show all search matches album and playlist titles case-insensitively`() {
+        val album = ShelfItem(
+            title = "FASTFUSION",
+            subtitle = "Various Artists",
+            thumbnailUrl = null,
+            videoId = null,
+            browseId = "al-7837",
+        )
+
+        assertTrue(album.matchesLibrarySearch("fastfusion"))
+        assertTrue(album.matchesLibrarySearch("  VARIOUS  "))
+        assertFalse(album.matchesLibrarySearch("not here"))
+        assertTrue(album.matchesLibrarySearch(" "))
     }
 
     @Test

@@ -178,6 +178,28 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         }
     }
 
+    /**
+     * The album's own display credit from the active snapshot, used by Replay
+     * for compilation albums whose tracks credit individual artists.
+     */
+    fun albumArtist(albumId: String?): String? {
+        if (albumId.isNullOrBlank()) return null
+        return read { db, generation ->
+            if (generation <= 0L) return@read null
+            db.rawQuery(
+                "SELECT artist, artistCredits FROM albums WHERE generation=? AND id=? LIMIT 1",
+                arrayOf(generation.toString(), albumId),
+            ).use { cursor ->
+                if (!cursor.moveToFirst()) return@read null
+                val artist = cursor.getString(0)?.trim().orEmpty()
+                if (artist.isNotEmpty()) return@read artist
+                decodeArtistCredits(cursor.getString(1))
+                    .joinToString(", ") { it.name }
+                    .takeIf { it.isNotBlank() }
+            }
+        }
+    }
+
     fun activeGeneration(): Long = lock.withLock {
         readableDatabase.rawQuery("SELECT value FROM meta WHERE key='active_generation'", null).use { c ->
             if (c.moveToFirst()) c.getString(0).toLongOrNull() ?: 0L else 0L

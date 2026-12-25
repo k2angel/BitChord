@@ -47,6 +47,13 @@ table and filtering in memory; together with v6's capped comments this avoids
 CursorWindow overflow on large libraries. The complete label track list is
 kept for Play/Shuffle, while the screen itself shows the top 20.
 
+The Library "Show all" top bar also has a search control. It opens a filter
+field above the grid (`LibraryGridPage`) that narrows the shelf's cards by title
+or subtitle, case-insensitively, without changing the selected sort; clearing or
+closing the field restores the full grid and resets the scroll to the top. The
+"New playlist" card stays visible only while the query is empty, and an empty
+result shows the standard "nothing matches" message.
+
 `SubsonicBackendImpl.library()` computes album last-played/play-count stats
 from the local snapshot for both normal and offline album shelves. The
 Library `Show all` route reads the live shelf from `libraryState` by title and

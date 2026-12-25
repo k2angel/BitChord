@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -40,9 +41,13 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +65,7 @@ import com.music.bitchord.ui.components.MessageState
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.PullToRefresh
 import com.music.bitchord.ui.components.SHELF_CARD_WIDTH
+import com.music.bitchord.ui.components.SearchField
 import com.music.bitchord.ui.components.libraryGrid
 import com.music.bitchord.ui.components.librarySkeleton
 import kotlin.random.Random
@@ -432,6 +438,8 @@ fun LibraryGridPage(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onNewPlaylist: (() -> Unit)? = null,
+    /** Whether the top bar's search control has the filter box open. */
+    searching: Boolean = false,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -440,10 +448,24 @@ fun LibraryGridPage(
     val pinnedPlaylists by AppUi.host.pinnedPlaylists.collectAsStateWithLifecycle()
     val librarySort by AppUi.host.librarySort.collectAsStateWithLifecycle()
     val albumShelf = shelf.isAlbumShelf()
-    // Changing the order is asking to see the start of it; LazyGrid otherwise
-    // keeps the previous first card anchored wherever it landed in the new order.
-    LaunchedEffect(shelf.title, librarySort) {
+    // The filter box is local to this shelf. It clears when the box closes, so
+    // reopening Show all never lands on a grid that looks partly empty.
+    var query by rememberSaveable(shelf.title) { mutableStateOf("") }
+    var focusSearch by remember(shelf.title) { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    // Changing the order or opening the filter is asking to see the start of
+    // it; LazyGrid otherwise keeps the previous first card anchored wherever
+    // it landed in the new order.
+    LaunchedEffect(shelf.title, librarySort, searching) {
         gridState.scrollToItem(0)
+    }
+    LaunchedEffect(searching) {
+        if (searching) {
+            focusSearch = true
+        } else {
+            query = ""
+            focusSearch = false
+        }
     }
     // One shuffle per shelf view: recomposition must not reshuffle the grid
     // while the listener is scrolling through it.
@@ -453,6 +475,9 @@ fun LibraryGridPage(
     // pinned cards included.
     val sortedShelf = shelf.pinnedFirst(pinnedPlaylists)
         .sortedForLibrary(librarySort, albumShelf, randomSeed)
+    val filteredItems = remember(sortedShelf.items, query) {
+        sortedShelf.items.filter { it.matchesLibrarySearch(query) }
+    }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val grid = libraryGrid(maxWidth - PAGE_GUTTER * 2)
         LazyVerticalGrid(
@@ -463,7 +488,25 @@ fun LibraryGridPage(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.padding(horizontal = PAGE_GUTTER),
         ) {
-            if (onNewPlaylist != null) {
+            if (searching) {
+                item(key = "search", span = { GridItemSpan(maxLineSpan) }) {
+                    LaunchedEffect(focusSearch) {
+                        if (focusSearch) {
+                            searchFocus.requestFocus()
+                            focusSearch = false
+                        }
+                    }
+                    SearchField(
+                        query = query,
+                        onQueryChange = { query = it },
+                        onSubmit = {},
+                        focusRequester = searchFocus,
+                        placeholder = stringResource(Res.string.search_this_list),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            if (onNewPlaylist != null && query.isBlank()) {
                 item(key = "leading") {
                     NewShelfCard(
                         icon = BitChordIcons.Plus,
@@ -474,7 +517,7 @@ fun LibraryGridPage(
                     )
                 }
             }
-            items(sortedShelf.items, key = { it.browseId ?: it.title }) { item ->
+            items(filteredItems, key = { it.browseId ?: it.title }) { item ->
                 ShelfCard(
                     item = item,
                     onClick = { onItemClick(item) },
@@ -484,8 +527,21 @@ fun LibraryGridPage(
                     circularArtwork = item.isArtistItem(),
                 )
             }
+            if (searching && query.isNotBlank() && filteredItems.isEmpty()) {
+                item(key = "no-results", span = { GridItemSpan(maxLineSpan) }) {
+                    MessageState(stringResource(Res.string.nothing_matches, query))
+                }
+            }
         }
     }
+}
+
+/** Whether a Library card survives the Show all filter box's [query]. */
+internal fun ShelfItem.matchesLibrarySearch(query: String): Boolean {
+    val term = query.trim()
+    if (term.isEmpty()) return true
+    return title.contains(term, ignoreCase = true) ||
+        subtitle.contains(term, ignoreCase = true)
 }
 
 /**

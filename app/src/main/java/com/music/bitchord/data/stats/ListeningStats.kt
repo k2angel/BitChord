@@ -74,6 +74,19 @@ object ListeningStats {
     var artistArtworkResolver: ((String?) -> String?)? = null
 
     /**
+     * Resolves an album's own credit from the local OpenSubsonic snapshot.
+     *
+     * Replay's album rows are filed from plays, and a track's [Song.artist] is
+     * the track artist — on a compilation that differs from the album artist
+     * the release is catalogued under. The snapshot's album row knows the
+     * latter, so the resolver supplies it for new plays and canonicalises old
+     * entries when they are read back. Null leaves the recorded credit alone
+     * for catalogues without album-artist metadata.
+     */
+    @Volatile
+    var albumArtistResolver: ((String?) -> String?)? = null
+
+    /**
      * The month being written to, held open between samples.
      *
      * Guarded by its own lock rather than made thread-safe piecewise: a sample
@@ -162,6 +175,12 @@ object ListeningStats {
         val now = timestampMs
         val at = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
         val dayKey = "${at.year}-${"%02d".format(at.monthValue)}-${"%02d".format(at.dayOfMonth)}"
+        // Resolved before taking [lock]: the resolver reads SQLite, and no
+        // database lock should be held while this object's own lock is held.
+        val albumArtist = song.albumId
+            ?.let { albumArtistResolver?.invoke(it) }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
         synchronized(lock) {
             val bucket = bucketFor(YearMonth.from(at))
             val track = bucket.tracks.getOrPut(song.videoId) {
@@ -240,14 +259,22 @@ object ListeningStats {
 
             song.albumName?.trim()?.takeIf { it.isNotEmpty() && !song.isPodcast }?.let { name ->
                 // Keyed on albumId when available (stable across artist-credit
-                // variations), falling back to name+artist for local files.
-                val key = albumKey(song.albumId, name, song.artist)
+                // variations), falling back to name+album artist for local
+                // files. The album row shows the album artist, not whichever
+                // track happened to be playing when the album chart was filed.
+                val credit = albumArtist ?: song.artist
+                val key = albumKey(song.albumId, name, credit)
                 val album = bucket.albums.getOrPut(key) {
-                    NameEntry(name = name, sub = song.artist, art = song.thumbnailUrl)
+                    NameEntry(name = name, sub = credit, art = song.thumbnailUrl)
                 }
                 album.ms += playedMs
                 album.plays += playCount
                 if (album.id == null) album.id = song.albumId
+                if (albumArtist != null) {
+                    album.sub = albumArtist
+                } else if (album.sub.isNullOrBlank()) {
+                    album.sub = song.artist
+                }
 
                 // Day-level sub-bucket for the album.
                 val albumDay = bucket.albumDays.computeIfAbsent(dayKey) { DayStats() }
@@ -821,7 +848,7 @@ object ListeningStats {
                     }
             }
 
-            val releases = foldAlbumsByTitle(albums.values)
+            val releases = foldAlbumsByTitle(canonicalAlbumArtists(albums.values))
             val rankedAlbums = if (weekRange != null) {
                 releases
                     .mapNotNull { entry ->
@@ -931,6 +958,25 @@ object ListeningStats {
         } else {
             entry.id
         }
+
+    /**
+     * Applies [albumArtistResolver] to stored album rows, so a month written
+     * while a compilation's tracks were credited to their individual artists
+     * still reads back under the album's own credit.
+     */
+    internal fun canonicalAlbumArtists(albums: Collection<NameEntry>): List<NameEntry> {
+        val cache = HashMap<String, String?>()
+        return albums.map { entry ->
+            val id = entry.id ?: return@map entry
+            val resolved = if (cache.containsKey(id)) {
+                cache[id]
+            } else {
+                albumArtistResolver?.invoke(id)?.trim()?.takeIf { it.isNotEmpty() }
+                    .also { cache[id] = it }
+            }
+            if (resolved != null && resolved != entry.sub) entry.copy(sub = resolved) else entry
+        }
+    }
 
     /**
      * [albums] with every entry that would be drawn as the same row folded into one.
@@ -1119,7 +1165,7 @@ data class TrackEntry(
 @Serializable
 data class NameEntry(
     val name: String = "",
-    val sub: String? = null,
+    var sub: String? = null,
     var art: String? = null,
     var id: String? = null,
     var ms: Long = 0L,

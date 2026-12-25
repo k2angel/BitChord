@@ -56,6 +56,46 @@ class ReplayAlbumFoldTest {
     }
 
     @Test
+    fun `compilation tracks are filed under the album artist resolved from the snapshot`() {
+        val previous = ListeningStats.albumArtistResolver
+        try {
+            ListeningStats.albumArtistResolver = { id ->
+                if (id == "al-7837") "Various Artists" else null
+            }
+            val oldTrackEntry = album("al-7837", "FASTFUSION", "Kasumi", ms = 1_000, plays = 1)
+            val newerTrackEntry = album("al-7837", "FASTFUSION", "samebeam", ms = 2_000, plays = 1)
+
+            val canonical = ListeningStats.canonicalAlbumArtists(listOf(oldTrackEntry, newerTrackEntry))
+            val folded = ListeningStats.foldAlbumsByTitle(canonical).single()
+
+            assertEquals("Various Artists", folded.sub)
+            assertEquals(3_000L, folded.ms)
+            assertEquals(2, folded.plays)
+            // The stored inputs are not mutated in place.
+            assertEquals("Kasumi", oldTrackEntry.sub)
+            assertEquals("samebeam", newerTrackEntry.sub)
+        } finally {
+            ListeningStats.albumArtistResolver = previous
+        }
+    }
+
+    @Test
+    fun `unresolved albums keep their recorded artist`() {
+        val previous = ListeningStats.albumArtistResolver
+        try {
+            ListeningStats.albumArtistResolver = { null }
+            val entry = album("al-unknown", "EP", "Track Artist", ms = 1_000, plays = 1)
+
+            val canonical = ListeningStats.canonicalAlbumArtists(listOf(entry)).single()
+
+            assertEquals("Track Artist", canonical.sub)
+            assertEquals(1_000L, canonical.ms)
+        } finally {
+            ListeningStats.albumArtistResolver = previous
+        }
+    }
+
+    @Test
     fun `day breakdown is summed for the weekly view without touching the inputs`() {
         val byName = album(null, "Dunki", "Arijit Singh", 1_000, 1).apply {
             days["2026-11-16"] = DayStats(ms = 1_000, plays = 1)

@@ -211,6 +211,8 @@
     <string name="search_library_empty">ローカル音楽フォルダ内の曲を検索します。</string>
     <string name="search_library_hint">曲・アーティスト・アルバム</string>
     <string name="search_library_no_results">ローカル音楽に「%1$s」に一致するものはありません。</string>
+    <string name="search_this_list">このリスト内を検索</string>
+    <string name="nothing_matches">「%1$s」に一致するものはありません</string>
     <string name="add_to_queue">再生キューに追加</string>
     <string name="queue_selected_count">%1$d件選択</string>
     <string name="queue_select_all">すべて選択</string>
