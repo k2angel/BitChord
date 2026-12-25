@@ -957,10 +957,7 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
-    val (credit, meta) = page.headerLines(
-        songs.size,
-        if (page.type == BrowseType.ALBUM) songs.playtimeMinutes() else songs.playtime(),
-    )
+    val (credit, meta) = page.headerLines(songs.size, songs.playtime())
     // Prefer the album artist(s) from the local catalogue metadata; only fall
     // back to the first track for pages that came without one.
     val headerArtists = page.albumArtists.ifEmpty {
@@ -2508,7 +2505,6 @@ private fun ArtistShelfGridPage(
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-    val dateLabel = this.releaseDate?.takeIf { it.isNotBlank() } ?: year
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
     val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
@@ -2521,27 +2517,14 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
         else -> null
     }
-    val meta = if (type == BrowseType.ALBUM) {
-        val albumTypeLabel = releaseTypeLabel(albumType)
-        val displayYear = releaseDate?.take(4)?.takeIf { it.all(Char::isDigit) } ?: year
-        listOfNotNull(
-            albumTypeLabel,
-            displayYear,
-            trackCount.takeIf { it > 0 }?.let {
-                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
-            },
-            playtime,
-        ).joinToString(" · ")
-    } else {
-        listOfNotNull(
-            (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
-            dateLabel,
-            trackCount.takeIf { it > 0 }?.let {
-                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
-            },
-            playtime,
-        ).joinToString(" · ")
-    }
+    val meta = listOfNotNull(
+        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+        year,
+        trackCount.takeIf { it > 0 }?.let {
+            pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+        },
+        playtime,
+    ).joinToString(" · ")
     return credit to meta
 }
 
@@ -2589,11 +2572,6 @@ private fun List<Song>.playtime(): String? {
     }
 }
 
-@Composable
-private fun List<Song>.playtimeMinutes(): String? {
-    val minutes = sumOf { it.durationMillis() } / 60_000
-    return minutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes_short, it.toInt()) }
-}
 
 @Composable
 internal fun localizedShelfTitle(title: String): String = when (title) {

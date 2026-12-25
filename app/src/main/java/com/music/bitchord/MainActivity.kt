@@ -2735,7 +2735,9 @@ private fun BitChordApp(
         NowPlayingScreen(
             song = displayedSong,
             playedBy = playedBy,
-            accountName = account?.name,
+            // A Subsonic server login is not a personal phone name; use "This phone".
+            accountName = account?.name
+                ?.takeUnless { com.music.bitchord.subsonic.SubsonicConfig.isConfigured },
             windowWidth = windowWidth,
             windowHeight = windowHeight,
             // A canvas under the ⋯ menu holds still. Asked, not passed — see

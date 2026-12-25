@@ -128,6 +128,27 @@ class SubsonicBackendImpl(
             releaseYearLabel(),
         ).joinToString(" • ")
 
+    /** The English release word BitChord's standard album header parser recognizes. */
+    private fun SubAlbumRow.headerTypeWord(): String = when (primaryReleaseType()) {
+        "single" -> "Single"
+        "ep" -> "EP"
+        "compilation" -> "Compilation"
+        "soundtrack" -> "Soundtrack"
+        "live" -> "Live"
+        "remix" -> "Remix"
+        "mixtape/street", "mixtape" -> "Mixtape"
+        "dj-mix", "dj mix" -> "DJ Mix"
+        "other" -> "Release"
+        else -> "Album"
+    }
+
+    private fun SubAlbumRow.detailHeaderSubtitle(): String =
+        listOfNotNull(
+            artist.ifBlank { artistRefs().joinToString(", ") { it.name } }.takeIf { it.isNotBlank() },
+            headerTypeWord(),
+            releaseYearNumber()?.toString(),
+        ).joinToString(" • ")
+
     private fun albumReleaseOrder(albums: List<SubAlbumRow>): List<SubAlbumRow> =
         albums.sortedWith(
             compareByDescending<SubAlbumRow> { it.releaseSortKey() }
@@ -1584,10 +1605,7 @@ class SubsonicBackendImpl(
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = album.name,
-                        subtitle = listOfNotNull(
-                            "Album",
-                            album.artist.takeIf { it.isNotBlank() },
-                        ).joinToString(" • "),
+                        subtitle = album.detailHeaderSubtitle(),
                         thumbnailUrl = cover(album.coverArt),
                     ),
                     songs = rows.map { it.toSong() },
