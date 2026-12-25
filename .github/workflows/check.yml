@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: check-${{ github.workflow }}-${{ github.ref }}
@@ -45,6 +46,9 @@ jobs:
 
       - name: Tests
         run: ./gradlew testDevDebugUnitTest
+
+      - name: Shared JVM tests
+        run: ./gradlew :shared:jvmTest :sharedUi:jvmTest
 
       - name: Build the dev APK
         run: ./gradlew assembleDevDebug
