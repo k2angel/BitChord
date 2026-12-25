@@ -2599,6 +2599,7 @@ private fun List<Song>.playtimeMinutes(): String? {
 internal fun localizedShelfTitle(title: String): String = when (title) {
     "Albums" -> stringResource(R.string.albums)
     "Singles & EPs" -> stringResource(R.string.singles_eps)
+    "Similar artists" -> stringResource(R.string.similar_artists)
     else -> title
 }
 

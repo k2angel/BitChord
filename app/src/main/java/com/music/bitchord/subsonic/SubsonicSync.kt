@@ -143,10 +143,15 @@ object SubsonicSync {
             // OpenSubsonic artist metadata (biography + MBID when search3 lacks it).
             val artists = parsedArtists.mapLimited(12) { artist ->
                 val info = SubsonicApi.getArtistInfo2(artist.id) ?: return@mapLimited artist
+                val similar = artistRefsOfArray(info.arr("similarArtist"))
+                    .map { it.copy(name = it.name.trim()) }
+                    .filter { it.name.isNotBlank() && it.browseId != null }
+                    .distinctBy { it.browseId ?: it.name }
                 artist.copy(
                     biography = info.str("biography")?.takeIf { it.isNotBlank() } ?: artist.biography,
                     musicBrainzId = artist.musicBrainzId
                         ?: info.str("musicBrainzId")?.takeIf { it.isNotBlank() },
+                    similarArtists = encodeArtistCredits(similar) ?: artist.similarArtists,
                 )
             }
             database.stageBatch(generation) { db -> database.insertArtists(db, generation, artists) }
@@ -393,8 +398,10 @@ object SubsonicSync {
         )
     }
 
-    private fun artistRefsOf(obj: JsonObject): List<ArtistRef> =
-        obj.arr("artists").mapNotNull { artist ->
+    private fun artistRefsOf(obj: JsonObject): List<ArtistRef> = artistRefsOfArray(obj.arr("artists"))
+
+    private fun artistRefsOfArray(artists: List<JsonObject>): List<ArtistRef> =
+        artists.mapNotNull { artist ->
             val name = artist.str("name")?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val id = artist.str("id")?.takeIf { it.isNotBlank() }
             ArtistRef(name = name, browseId = id)

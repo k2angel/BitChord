@@ -68,6 +68,7 @@ data class SubArtistRow(
     val albumCount: Int,
     val starred: Boolean,
     val biography: String? = null,
+    val similarArtists: String? = null,
 )
 
 data class SubPlaylistRow(
@@ -118,7 +119,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 generation INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
                 sortName TEXT NOT NULL, coverArt TEXT, musicBrainzId TEXT,
                 albumCount INTEGER NOT NULL, starred INTEGER NOT NULL DEFAULT 0,
-                biography TEXT,
+                biography TEXT, similarArtists TEXT,
                 PRIMARY KEY(generation, id))""",
         )
         db.execSQL(
@@ -170,6 +171,10 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 "UPDATE songs SET comment = substr(comment, 1, $SUBSONIC_COMMENT_LIMIT) " +
                     "WHERE length(comment) > $SUBSONIC_COMMENT_LIMIT",
             )
+        }
+        if (oldVersion < 7) {
+            // OpenSubsonic getArtistInfo2 similarArtist list, filled next sync.
+            db.execSQL("ALTER TABLE artists ADD COLUMN similarArtists TEXT")
         }
     }
 
@@ -334,8 +339,9 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         if (rows.isEmpty()) return
         val stmt = db.compileStatement(
             """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO artists(
-                generation,id,name,sortName,coverArt,musicBrainzId,albumCount,starred,biography)
-                VALUES(?,?,?,?,?,?,?,?,?)""",
+                generation,id,name,sortName,coverArt,musicBrainzId,albumCount,starred,biography,
+                similarArtists)
+                VALUES(?,?,?,?,?,?,?,?,?,?)""",
         )
         try {
             rows.forEach { r ->
@@ -349,6 +355,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 stmt.bindLong(7, r.albumCount.toLong())
                 stmt.bindLong(8, if (r.starred) 1 else 0)
                 bindNullable(stmt, 9, r.biography)
+                bindNullable(stmt, 10, r.similarArtists)
                 stmt.executeInsert()
             }
         } finally {
@@ -484,7 +491,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 6
+        private const val VERSION = 7
     }
 }
 
@@ -576,6 +583,7 @@ internal fun Cursor.toArtistRow(): SubArtistRow = SubArtistRow(
     albumCount = getInt(getColumnIndexOrThrow("albumCount")),
     starred = getInt(getColumnIndexOrThrow("starred")) != 0,
     biography = getStringOrNull("biography"),
+    similarArtists = getStringOrNull("similarArtists"),
 )
 
 internal fun Cursor.toPlaylistRow(): SubPlaylistRow = SubPlaylistRow(

@@ -89,6 +89,9 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         }
     }
 
+    private fun SubSongRow.creditedTo(artistId: String): Boolean =
+        decodeArtistCredits(artistCredits).any { it.browseId == artistId }
+
     private fun SubAlbumRow.artistRefs(): List<ArtistRef> {
         val decoded = decodeArtistCredits(artistCredits)
         return if (decoded.isNotEmpty()) {
@@ -1664,24 +1667,23 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         // Query only this label's albums in bounded chunks. Reading every song
         // and filtering in memory filled a whole-table cursor and hit LMS rows
         // with megabyte comments ("Row too big to fit into CursorWindow").
+        val savedSongs = if (offlineMode()) savedSongIds() else null
         val topSongs = LinkedHashMap<String, SubSongRow>()
         albumIds.chunked(500).forEach { chunk ->
             val placeholders = chunk.joinToString(",") { "?" }
             val sql = """SELECT * FROM songs WHERE generation=? AND albumId IN ($placeholders)
-                ORDER BY COALESCE(playCount,0) DESC, title COLLATE NOCASE LIMIT 50"""
+                ORDER BY COALESCE(playCount,0) DESC, title COLLATE NOCASE"""
             db.rawQuery(sql, arrayOf(gen.toString()) + chunk.toTypedArray()).use { c ->
                 while (c.moveToNext()) {
                     val row = c.toSongRow()
-                    topSongs[row.id] = row
+                    if (savedSongs == null || row.id in savedSongs) topSongs[row.id] = row
                 }
             }
         }
-        val songs = topSongs.values
-            .sortedWith(
-                compareByDescending<SubSongRow> { it.playCount }
-                    .thenBy { it.title.lowercase() },
-            )
-            .take(50)
+        val songs = topSongs.values.sortedWith(
+            compareByDescending<SubSongRow> { it.playCount }
+                .thenBy { it.title.lowercase() },
+        )
         val singlesAndEps = albums.filter { it.isSingleOrEp() }
         val fullAlbums = albums.filterNot { it.isSingleOrEp() }
         return ArtistPage(
@@ -1715,24 +1717,70 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 ?: throw IllegalStateException("Artist not found")
             val savedSongs = if (offlineMode()) savedSongIds() else null
             val savedAlbums = if (offlineMode()) savedAlbumIds() else null
-            val allTracks = db.querySongs(
-                gen,
-                where = "artistId=?",
-                args = arrayOf(artist.id),
-                order = "album COLLATE NOCASE, disc, track, title COLLATE NOCASE",
-            ).filter { savedSongs == null || it.id in savedSongs }
+            val artistLike = likeArg("\"${artist.id}\"")
+            // Album artist credits can name several artists; every credited
+            // album artist belongs on this discography, not only the first id.
             val albums = db.queryAlbums(
                 gen,
-                where = "artistId=?",
-                args = arrayOf(artist.id),
+                where = """artistId=? OR artistCredits LIKE ? ESCAPE '\'""",
+                args = arrayOf(artist.id, artistLike),
                 order = "COALESCE(NULLIF(year,0),0) DESC, name COLLATE NOCASE",
             ).filter { savedAlbums == null || it.id in savedAlbums }
+            val albumIds = albums.mapTo(HashSet()) { it.id }
+            // The landing page only needs the top handful; the full page keeps
+            // every matching track so Play/Shuffle still queue the artist's
+            // whole catalogue while the UI shows the top 20 (BitChord's screen
+            // reads that same list for both).
+            val topTracks = if (savedSongs != null) {
+                val matching = db.querySongsByIds(
+                    gen,
+                    savedSongs,
+                    order = "COALESCE(playCount,0) DESC, COALESCE(NULLIF(played,''),'') DESC, title COLLATE NOCASE",
+                ).asSequence().filter { row ->
+                    row.artistId == artist.id || row.albumId in albumIds || row.creditedTo(artist.id)
+                }
+                if (landing) matching.take(6).toList() else matching.toList()
+            } else {
+                val limitClause = if (landing) "LIMIT 6" else ""
+                val sql = """SELECT s.* FROM songs s
+                    LEFT JOIN albums al ON al.generation = s.generation AND al.id = s.albumId
+                    WHERE s.generation = ? AND (
+                        s.artistId = ? OR s.artistCredits LIKE ? ESCAPE '\' OR al.artistId = ?
+                    )
+                    ORDER BY COALESCE(s.playCount,0) DESC,
+                        COALESCE(NULLIF(s.played,''),'') DESC,
+                        s.title COLLATE NOCASE
+                    $limitClause"""
+                db.rawQuery(
+                    sql,
+                    arrayOf(gen.toString(), artist.id, artistLike, artist.id),
+                ).use { c ->
+                    val out = ArrayList<SubSongRow>()
+                    while (c.moveToNext()) out += c.toSongRow()
+                    out
+                }
+            }
             val thumb = cover(artist.coverArt) ?: albums.firstOrNull()?.let { cover(it.coverArt) }
-            val radioSeed = allTracks.firstOrNull()?.id
+            val radioSeed = topTracks.firstOrNull()?.id
             val singlesAndEps = albums.filter { it.isSingleOrEp() }
             val fullAlbums = albums.filterNot { it.isSingleOrEp() }
+            val similar = if (offlineMode()) emptyList() else decodeArtistCredits(artist.similarArtists)
+                .filter { it.browseId != null && it.browseId != artist.id }
+                .distinctBy { it.browseId }
+                .take(20)
+                .mapNotNull { ref ->
+                    val id = ref.browseId ?: return@mapNotNull null
+                    val row = db.queryArtistById(gen, id)
+                    ShelfItem(
+                        title = row?.name?.takeIf { it.isNotBlank() } ?: ref.name,
+                        subtitle = "Artist",
+                        thumbnailUrl = cover(row?.coverArt),
+                        videoId = null,
+                        browseId = id,
+                    )
+                }
             ArtistPage(
-                songs = (if (landing) allTracks.take(6) else allTracks).map { it.toSong() },
+                songs = topTracks.map { it.toSong() },
                 moreSongsBrowseId = null,
                 sections = buildList {
                     if (fullAlbums.isNotEmpty()) {
@@ -1740,6 +1788,9 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     }
                     if (singlesAndEps.isNotEmpty()) {
                         add(HomeShelf("Singles & EPs", singlesAndEps.map { it.toItem(includeDate = false) }))
+                    }
+                    if (similar.isNotEmpty()) {
+                        add(HomeShelf("Similar artists", similar))
                     }
                 },
                 thumbnailUrl = thumb,

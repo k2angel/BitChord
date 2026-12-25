@@ -342,7 +342,12 @@ object TopPicks {
         val related: Map<String, String> by lazy {
             val own = normalizedArtistName(name)
             page.sections
-                .firstOrNull { shelf -> shelf.items.isNotEmpty() && shelf.items.all { it.browseId?.startsWith("UC") == true } }
+                .firstOrNull { shelf ->
+                    shelf.items.isNotEmpty() && shelf.items.all { item ->
+                        val id = item.browseId
+                        id?.startsWith("UC") == true || id?.startsWith("ar-") == true
+                    }
+                }
                 ?.items.orEmpty()
                 .filter { it.browseId != browseId }
                 .filter { normalizedArtistName(it.title).let { key -> key.isNotEmpty() && key != own } }
