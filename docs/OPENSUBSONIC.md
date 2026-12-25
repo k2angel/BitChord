@@ -60,9 +60,11 @@ Music / Innertube is not used as a catalog.
     Detail and playlist writes from local SQLite.
   - Receives the application `Context` for standard discography/search subtitle
     formatting (localized release type and year) and supplies album detail
-    headers in BitChord's standard `artist • type • year` format. Album
-    shelves, grids and discographies sort by release date descending (year
-    fallback) then album title descending. The Subsonic login name is not used
+    headers in `artist • localized release type • localized year` format.
+    Artist/label discographies and album download/genre lists sort by release
+    date descending (year fallback) then album title descending; Library album
+    shelves and grids keep their fixed alphabetical default order (with
+    `RELEASE_DATE` as an explicit option). The Subsonic login name is not used
     as the player's personal-phone label (`This phone` is shown).
   - `SubsonicBackend.isConfigured` is always true (returns empty data with generation=0
     when unconfigured, preventing fallback to YouTube).

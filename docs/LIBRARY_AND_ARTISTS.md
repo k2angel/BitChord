@@ -27,11 +27,12 @@ Rows that predate v5 or have no array fall back to the single `artist` /
 `LibrarySort` adds `DATE_ADDED`, `RELEASE_DATE`, `LAST_PLAYED`, `PLAY_COUNT`
 and `RANDOM` alongside the existing default/title orders. The sort menu shows
 the extra options only for album shelves; playlist shelves keep the title
-orders. Library album shelves and grids, artist/label discographies and album
-download/genre lists sort by release date descending (year fallback) with
-album title descending as the tie-breaker. `RELEASE_DATE` remains an explicit
-option with the same ordering. The Library "Show all" sort menu is drawn on
-the same frosted panel as the release-page sort menu.
+orders. Library album shelves and grids keep their fixed alphabetical default
+order; `RELEASE_DATE` is an explicit option sorted by release date descending
+with album title descending as the tie-breaker. Artist/label discographies and
+album download/genre lists use that release-date/title-descending order. The
+Library "Show all" sort menu is drawn on the same frosted panel as the
+release-page sort menu.
 
 `ShelfItem` carries the metadata `LibraryScreen.sortedForLibrary` needs:
 
@@ -76,11 +77,11 @@ fills the fields those screens use:
   (`2026年`) for albums and `Single/EP • year` for singles/EPs. Search/browse
   rows use `Release type • artist • year`, with Japanese section title
   `シングルと EP`. Previously unlocalized backend labels stay as they were.
-- The album detail screen uses BitChord's standard `headerLines` and
-  `ReleaseHeader` handling: the backend supplies the standard
-  `artist • Album/Single/EP • year` subtitle, so the credit and metadata lines
-  are produced by BitChord's normal parser, with hours+minutes playtime. The
-  album Overview section remains.
+- The album detail screen shows the standard credit and metadata lines
+  (`artist`, localized release type, year, track count, hours+minutes
+  playtime). The backend supplies `artist • localized type • localized year`,
+  and the detail header localizes the type and falls back to the album's stored
+  release date for the year. The album Overview section remains.
 
 - Artists without top tracks still resolve through their albums; label pages
   use all tracks from the label's albums for the same Play/Shuffle list while
