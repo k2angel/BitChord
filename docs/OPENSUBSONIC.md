@@ -58,9 +58,10 @@ Music / Innertube is not used as a catalog.
 - `app/src/main/java/com/music/bitchord/subsonic/SubsonicBackendImpl.kt`
   - Implementation of `SubsonicBackend`. Serves Home / Explore / Search / Radio / Library /
     Detail and playlist writes from local SQLite.
-  - Receives the application `Context` for localized backend-generated labels,
-    counts, discography card subtitles, and browse headers. Album shelves and
-    discographies sort newest release date first (falling back to year).
+  - Receives the application `Context` for standard discography/search subtitle
+    formatting (localized release type and year). Artist/label discographies
+    sort newest release date first (falling back to year); the main Library
+    album shelf keeps its original order.
   - `SubsonicBackend.isConfigured` is always true (returns empty data with generation=0
     when unconfigured, preventing fallback to YouTube).
   - Playlist `setVideoId` uses a `position:songId` token. On delete it compares against

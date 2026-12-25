@@ -27,9 +27,10 @@ Rows that predate v5 or have no array fall back to the single `artist` /
 `LibrarySort` adds `DATE_ADDED`, `RELEASE_DATE`, `LAST_PLAYED`, `PLAY_COUNT`
 and `RANDOM` alongside the existing default/title orders. The sort menu shows
 the extra options only for album shelves; playlist shelves keep the title
-orders. Album shelves and grids default to newest release date first (the
-server's `releaseDate`, falling back to `year`), and artist/label discographies
-use the same release-date-descending order.
+orders. Library album shelves and grids keep their existing default order;
+`RELEASE_DATE` remains an explicit option. Artist/label discographies sort
+newest release date first (falling back to year). The Library "Show all" sort
+menu is drawn on the same frosted panel as the release-page sort menu.
 
 `ShelfItem` carries the metadata `LibraryScreen.sortedForLibrary` needs:
 
@@ -65,19 +66,16 @@ fills the fields those screens use:
   `playCount` then last played, so the display shows the top 20 while Play and
   Shuffle still queue the full matching list. Landing-page lookups remain capped
   at 6.
-- `getArtistInfo2.similarArtist` is stored and rendered as the localized
-  "Fans might also like" / Japanese "おすすめのアーティスト" shelf on
-  artist/album-artist pages (omitted offline).
-- Generated card subtitles and detail metadata follow BitChord's standard
-  formats and localized strings: discography cards show the localized year
-  (`2026年`) or `Single/EP • year`, search/browse rows show
-  `Release type • artist • year`, and album detail headers split the standard
-  `artist • release type • year` line. Metadata uses the standard track-count
-  and hours+minutes playtime resources (so long albums show `1時間5分` rather
-  than only minutes). Backend-generated labels, counts, and mood cards are
-  localized through the app's string resources, with Japanese section titles
-  such as `シングルと EP` and `おすすめのアーティスト`.
-
+- `getArtistInfo2.similarArtist` is stored and rendered as the
+  "Similar artists" shelf on artist/album-artist pages (omitted offline);
+  Japanese displays it as `おすすめのアーティスト`.
+- Discography cards use BitChord's standard subtitle formats: localized year
+  (`2026年`) for albums and `Single/EP • year` for singles/EPs. Search/browse
+  rows use `Release type • artist • year`, with Japanese section title
+  `シングルと EP`. Previously unlocalized backend labels stay as they were.
+- The album detail screen keeps BitChord's existing header/subtitle and
+  metadata handling (artist credit from the header line, release type/year/
+  track count/playtime) and its album Overview section.
 
 - Artists without top tracks still resolve through their albums; label pages
   use all tracks from the label's albums for the same Play/Shuffle list while
