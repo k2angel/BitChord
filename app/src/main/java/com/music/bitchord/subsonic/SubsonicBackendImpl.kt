@@ -74,7 +74,7 @@ class SubsonicBackendImpl(
 
     // ---- Mapping -------------------------------------------------------------
 
-    private fun cover(id: String?, size: Int = 480): String? = SubsonicConfig.coverUrl(id, size)
+    private fun cover(id: String?): String? = SubsonicConfig.coverUrl(id)
 
     private fun text(id: Int, vararg args: Any): String = context.getString(id, *args)
 

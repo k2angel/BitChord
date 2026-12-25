@@ -21,6 +21,8 @@ Music / Innertube is not used as a catalog.
   - Implemented endpoints: `ping`, `search3`, `getStarred2`, `getPlaylists`, `getPlaylist`,
     `createPlaylist`, `updatePlaylist`, `deletePlaylist`, `star`/`unstar`, `scrobble`,
     `getSong`, `getArtistInfo2`, `getAlbumInfo2`, `getLyricsBySongId`.
+    `getCoverArt` is requested without a `size` parameter so the server returns
+    the original/full-size artwork; Coil downsamples it for each display size.
   - `star`/`unstar` selects `id` / `albumId` / `artistId` based on the ID prefix.
 - `app/src/main/java/com/music/bitchord/subsonic/SubsonicDatabase.kt`
   - SQLite snapshot. Tables: `meta`, `songs`, `albums`, `artists`, `playlists`,

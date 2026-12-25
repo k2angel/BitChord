@@ -53,11 +53,33 @@ jobs:
       - name: Build the dev APK
         run: ./gradlew assembleDevDebug
 
-      - name: Upload the dev APK
+      - name: Upload universal dev APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bitchord-dev-debug
-          path: app/build/outputs/apk/dev/debug/*.apk
+          name: bitchord-dev-debug-universal
+          path: app/build/outputs/apk/dev/debug/app-dev-universal-debug.apk
+          if-no-files-found: error
+
+      - name: Upload arm64-v8a dev APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-dev-debug-arm64-v8a
+          path: app/build/outputs/apk/dev/debug/app-dev-arm64-v8a-debug.apk
+          if-no-files-found: error
+
+      - name: Upload armeabi-v7a dev APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-dev-debug-armeabi-v7a
+          path: app/build/outputs/apk/dev/debug/app-dev-armeabi-v7a-debug.apk
+          if-no-files-found: error
+
+      - name: Upload x86_64 dev APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-dev-debug-x86_64
+          path: app/build/outputs/apk/dev/debug/app-dev-x86_64-debug.apk
+          if-no-files-found: error
 
       - name: Upload test reports
         if: failure()

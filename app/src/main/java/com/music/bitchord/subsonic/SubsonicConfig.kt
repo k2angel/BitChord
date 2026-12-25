@@ -187,10 +187,11 @@ object SubsonicConfig {
         return "${restUrl(method, base)}?$query"
     }
 
-    /** Cover art URL with the credentials needed to fetch it. */
-    fun coverUrl(coverArtId: String?, size: Int = 480): String? {
+    /** Full-size cover art URL with the credentials needed to fetch it. */
+    fun coverUrl(coverArtId: String?): String? {
         if (coverArtId.isNullOrBlank() || !isConfigured) return null
-        return url("getCoverArt", listOf("id" to coverArtId, "size" to size.coerceAtLeast(1).toString()))
+        // No size parameter: OpenSubsonic returns the original/full-size art.
+        return url("getCoverArt", listOf("id" to coverArtId))
     }
 
     /**
