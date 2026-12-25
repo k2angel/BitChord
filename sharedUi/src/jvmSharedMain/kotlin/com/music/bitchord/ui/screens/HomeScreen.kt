@@ -812,7 +812,7 @@ internal fun SectionHeader(
     }
 }
 @Composable
-internal fun localizeShelfTitle(title: String): String {
+fun localizeShelfTitle(title: String): String {
     val trimmed = title.trim()
     return when {
         trimmed.equals("Recents", ignoreCase = true) ||
@@ -832,6 +832,40 @@ internal fun localizeShelfTitle(title: String): String {
             trimmed.equals("Nghệ sĩ", ignoreCase = true) ||
             trimmed.equals("アーティスト", ignoreCase = true) ->
             stringResource(Res.string.artists)
+        trimmed.equals("Downloaded albums", ignoreCase = true) ->
+            stringResource(Res.string.shelf_downloaded_albums)
+        trimmed.equals("Downloaded songs", ignoreCase = true) ->
+            stringResource(Res.string.shelf_downloaded_songs)
+        trimmed.equals("Recently added", ignoreCase = true) ->
+            stringResource(Res.string.shelf_recently_added)
+        trimmed.equals("Favorites", ignoreCase = true) ->
+            stringResource(Res.string.shelf_favorites)
+        trimmed.equals("Random albums", ignoreCase = true) ->
+            stringResource(Res.string.shelf_random_albums)
+        trimmed.equals("Random songs", ignoreCase = true) ->
+            stringResource(Res.string.shelf_random_songs)
+        trimmed.equals("Random picks", ignoreCase = true) ->
+            stringResource(Res.string.shelf_random_picks)
+        trimmed.equals("Random mix", ignoreCase = true) ->
+            stringResource(Res.string.shelf_random_mix)
+        trimmed.equals("Local library", ignoreCase = true) ->
+            stringResource(Res.string.shelf_local_library)
+        trimmed.equals("Genre mix", ignoreCase = true) ->
+            stringResource(Res.string.shelf_genre_mix)
+        trimmed.equals("Singles & EPs", ignoreCase = true) ->
+            stringResource(Res.string.shelf_singles_eps)
+        trimmed.equals("Similar artists", ignoreCase = true) ->
+            stringResource(Res.string.shelf_similar_artists)
+        trimmed.equals("All tracks", ignoreCase = true) ->
+            stringResource(Res.string.shelf_all_tracks)
+        trimmed.equals("Songs", ignoreCase = true) ->
+            stringResource(Res.string.shelf_songs)
+        trimmed.equals("Tracks", ignoreCase = true) ->
+            stringResource(Res.string.shelf_tracks)
+        trimmed.equals("Genres", ignoreCase = true) ->
+            stringResource(Res.string.shelf_genres)
+        trimmed.equals("Discover", ignoreCase = true) ->
+            stringResource(Res.string.shelf_discover)
         trimmed.equals("Subscriptions", ignoreCase = true) ||
             trimmed.equals("Đã đăng ký", ignoreCase = true) ||
             trimmed.equals("登録チャンネル", ignoreCase = true) ->

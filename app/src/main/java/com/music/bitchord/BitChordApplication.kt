@@ -121,7 +121,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.data.stats.ListeningStats.artistArtworkResolver =
             com.music.bitchord.subsonic.SubsonicArtwork::artistArtworkUrl
         com.music.bitchord.data.SubsonicBackendHost.backend =
-            com.music.bitchord.subsonic.SubsonicBackendImpl(subsonicDatabase)
+            com.music.bitchord.subsonic.SubsonicBackendImpl(subsonicDatabase, this)
         // Opened off the main thread, alongside everything below: none of these
         // reads a setting or the session, and between them they are the slowest
         // opens at startup — SourceRegistry's encrypted store most of all.

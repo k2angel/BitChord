@@ -1,7 +1,9 @@
 package com.music.bitchord.subsonic
 
+import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.SubsonicBackend
 import com.music.bitchord.data.SongInfo
@@ -38,13 +40,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.util.Base64
+import java.util.Locale
 
 /**
  * Local-first OpenSubsonic catalogue backed by the SQLite snapshot written by
  * [SubsonicSync]. Reads never touch the network; writes go to the server
  * through [SubsonicApi] and then mirror into the active snapshot.
  */
-class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBackend {
+class SubsonicBackendImpl(
+    private val database: SubsonicDatabase,
+    private val context: Context,
+) : SubsonicBackend {
 
     // Always owns catalogue reads so no request can fall through to the
     // removed YouTube backend. An unconfigured/mismatched server simply reads
@@ -69,6 +75,88 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     // ---- Mapping -------------------------------------------------------------
 
     private fun cover(id: String?, size: Int = 480): String? = SubsonicConfig.coverUrl(id, size)
+
+    private fun text(id: Int, vararg args: Any): String = context.getString(id, *args)
+
+    private fun String.capitalizeFirst(): String =
+        replaceFirstChar { ch ->
+            if (ch.isLowerCase()) ch.titlecase(context.resources.configuration.locales[0]) else ch.toString()
+        }
+
+    private fun artistTypeLabel(): String = text(R.string.artist).capitalizeFirst()
+
+    private fun playlistTypeLabel(): String = text(R.string.playlist).capitalizeFirst()
+
+    private fun songCountLabel(count: Int): String = text(R.string.card_songs_format, count.toString())
+
+    private fun releaseTypeLabel(type: String?): String {
+        val key = type?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return text(
+            when (key) {
+                "single" -> R.string.release_type_single
+                "ep" -> R.string.release_type_ep
+                "compilation" -> R.string.release_type_compilation
+                "soundtrack" -> R.string.release_type_soundtrack
+                "live" -> R.string.release_type_live
+                "remix" -> R.string.release_type_remix
+                "mixtape/street", "mixtape" -> R.string.release_type_mixtape
+                "dj-mix", "dj mix" -> R.string.release_type_dj_mix
+                "other" -> R.string.release_type_other
+                else -> R.string.release_type_album
+            },
+        )
+    }
+
+    private fun SubAlbumRow.releaseYearNumber(): Int? =
+        releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.toIntOrNull()
+            ?: year.takeIf { it > 0 }
+
+    private fun SubAlbumRow.releaseYearLabel(): String? =
+        releaseYearNumber()?.let { text(R.string.release_year, it) }
+
+    private fun SubAlbumRow.releaseListSubtitle(): String =
+        listOfNotNull(
+            releaseTypeLabel(primaryReleaseType()),
+            artist.takeIf { it.isNotBlank() },
+        ).joinToString(" • ")
+
+    /** BitChord/YouTube Music's discography card subtitle: year, or "Single/EP • year". */
+    private fun SubAlbumRow.discographySubtitle(): String {
+        val type = primaryReleaseType()
+        val typeLabel = when (type) {
+            "single", "ep" -> releaseTypeLabel(type)
+            else -> null
+        }
+        return listOfNotNull(typeLabel, releaseYearLabel())
+            .joinToString(" • ")
+            .ifBlank { releaseTypeLabel(type) }
+    }
+
+    private fun SubAlbumRow.browseSubtitle(): String =
+        listOfNotNull(
+            releaseTypeLabel(primaryReleaseType()),
+            artistRefs().joinToString(", ") { it.name }.ifBlank { artist }.takeIf { it.isNotBlank() },
+            releaseYearLabel(),
+        ).joinToString(" • ")
+
+    private fun SubAlbumRow.detailHeaderSubtitle(): String =
+        listOfNotNull(
+            artistRefs().joinToString(", ") { it.name }.ifBlank { artist }.takeIf { it.isNotBlank() },
+            releaseTypeLabel(primaryReleaseType()),
+            releaseYearLabel(),
+        ).joinToString(" • ")
+
+    private fun albumReleaseOrder(albums: List<SubAlbumRow>): List<SubAlbumRow> =
+        albums.sortedWith(
+            compareByDescending<SubAlbumRow> { it.releaseSortKey() }
+                .thenByDescending { it.year }
+                .thenBy { it.name.lowercase(Locale.ROOT) },
+        )
+
+    private fun SubAlbumRow.releaseSortKey(): String =
+        releaseDate?.take(10)?.trim().orEmpty().ifEmpty {
+            year.takeIf { it > 0 }?.toString()?.padStart(4, '0').orEmpty()
+        }
 
     private fun formatDuration(seconds: Int): String? {
         if (seconds <= 0) return null
@@ -124,12 +212,12 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     }
 
     private fun SubAlbumRow.toItem(
-        includeDate: Boolean = true,
+        discography: Boolean = false,
         lastPlayed: String? = null,
         effectivePlayCount: Int = playCount,
     ): ShelfItem = ShelfItem(
         title = name,
-        subtitle = artist,
+        subtitle = if (discography) discographySubtitle() else releaseListSubtitle(),
         thumbnailUrl = cover(coverArt),
         videoId = null,
         browseId = id,
@@ -159,7 +247,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
 
     private fun SubArtistRow.toItem(): ShelfItem = ShelfItem(
         title = name,
-        subtitle = "Artist",
+        subtitle = artistTypeLabel(),
         thumbnailUrl = cover(coverArt),
         videoId = null,
         browseId = id,
@@ -167,7 +255,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
 
     private fun SubPlaylistRow.toItem(songs: Int = songCount): ShelfItem = ShelfItem(
         title = name,
-        subtitle = if (songs > 0) "$songs songs" else owner.ifBlank { "Playlist" },
+        subtitle = if (songs > 0) songCountLabel(songs) else owner.ifBlank { playlistTypeLabel() },
         thumbnailUrl = cover(coverArt),
         videoId = null,
         browseId = "VL$id",
@@ -184,7 +272,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     private fun SubAlbumRow.toBrowseItem(): BrowseItem = BrowseItem(
         browseId = id,
         title = name,
-        subtitle = artist,
+        subtitle = browseSubtitle(),
         thumbnailUrl = cover(coverArt),
         type = BrowseType.ALBUM,
     )
@@ -192,7 +280,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     private fun SubArtistRow.toBrowseItem(): BrowseItem = BrowseItem(
         browseId = id,
         title = name,
-        subtitle = "Artist",
+        subtitle = artistTypeLabel(),
         thumbnailUrl = cover(coverArt),
         type = BrowseType.ARTIST,
     )
@@ -200,7 +288,11 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     private fun SubPlaylistRow.toBrowseItem(): BrowseItem = BrowseItem(
         browseId = "VL$id",
         title = name,
-        subtitle = if (songCount > 0) "$songCount songs" else owner.ifBlank { "Playlist" },
+        subtitle = listOfNotNull(
+            playlistTypeLabel(),
+            owner.takeIf { it.isNotBlank() },
+            songCountLabel(songCount).takeIf { songCount > 0 },
+        ).joinToString(" • "),
         thumbnailUrl = cover(coverArt),
         type = BrowseType.PLAYLIST,
     )
@@ -234,7 +326,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         generation: Long,
         where: String? = null,
         args: Array<String> = emptyArray(),
-        order: String = "name COLLATE NOCASE, artist COLLATE NOCASE",
+        order: String = "COALESCE(NULLIF(releaseDate,''), printf('%04d', COALESCE(year,0))) DESC, name COLLATE NOCASE, artist COLLATE NOCASE",
         limit: Int = -1,
         offset: Int = 0,
     ): List<SubAlbumRow> {
@@ -422,16 +514,11 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     private fun SQLiteDatabase.downloadedShelves(gen: Long, genre: String? = null): List<HomeShelf> {
         val savedSongs = savedSongIds()
         val savedAlbums = savedAlbumIds()
-        val albums = queryAlbums(gen)
-            .asSequence()
-            .filter { it.id in savedAlbums }
-            .filter { genre == null || it.genre.equals(genre, ignoreCase = true) }
-            .sortedWith(
-                compareByDescending<SubAlbumRow> { it.releaseDate.orEmpty() }
-                    .thenByDescending { it.year }
-                    .thenBy { it.name.lowercase() },
-            )
-            .toList()
+        val albums = albumReleaseOrder(
+            queryAlbums(gen).filter { album ->
+                album.id in savedAlbums && (genre == null || album.genre.equals(genre, ignoreCase = true))
+            },
+        )
         val songs = querySongsByIds(
             gen,
             savedSongs,
@@ -664,8 +751,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     MoodGenreSection(
                         title = "Downloaded",
                         items = listOf(
-                            MoodGenre("Downloaded albums", "subsonic:recent", null),
-                            MoodGenre("Downloaded songs", "subsonic:random", null),
+                            MoodGenre(text(R.string.downloaded_albums), "subsonic:recent", null),
+                            MoodGenre(text(R.string.downloaded_songs), "subsonic:random", null),
                         ),
                     ),
                 )
@@ -681,8 +768,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     MoodGenreSection(
                         title = "Discover",
                         items = listOf(
-                            MoodGenre("Random songs", "subsonic:random", null),
-                            MoodGenre("Recently added", "subsonic:recent", null),
+                            MoodGenre(text(R.string.random_songs), "subsonic:random", null),
+                            MoodGenre(text(R.string.recently_added), "subsonic:recent", null),
                         ),
                     ),
                 )
@@ -738,7 +825,6 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                         gen,
                         where = "genre=?",
                         args = arrayOf(genre),
-                        order = "name COLLATE NOCASE",
                         limit = 20,
                     )
                     val artistsSql = """SELECT DISTINCT ar.* FROM artists ar
@@ -1105,16 +1191,16 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
     override suspend fun accountChannels(): Result<List<AccountChannel>> = Result.success(emptyList())
 
     private fun SubSongRow.toLikedItem(): ShelfItem = ShelfItem(
-        title = "Liked Music",
-        subtitle = "Playlist",
+        title = text(R.string.auto_liked),
+        subtitle = playlistTypeLabel(),
         thumbnailUrl = cover(coverArt),
         videoId = null,
         browseId = YtMusicRepository.LIKED_MUSIC,
     )
 
     private fun likedShelfItem(db: SQLiteDatabase, gen: Long, count: Int, cover: String?): ShelfItem = ShelfItem(
-        title = "Liked Music",
-        subtitle = "$count songs",
+        title = text(R.string.auto_liked),
+        subtitle = songCountLabel(count),
         thumbnailUrl = cover ?: firstCover(db, "songs", gen, "starred=1")?.let { this.cover(it) },
         videoId = null,
         browseId = YtMusicRepository.LIKED_MUSIC,
@@ -1128,7 +1214,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 val liked = songs.filter { it.starred }
                 LikeState.seedLiked(liked.mapTo(HashSet()) { it.id })
                 val albumStats = db.albumStats(gen)
-                val albums = db.queryAlbums(gen).filter { it.id in savedAlbumIds() }
+                val albums = albumReleaseOrder(db.queryAlbums(gen).filter { it.id in savedAlbumIds() })
                 val shelves = buildList {
                     if (albums.isNotEmpty()) {
                         add(
@@ -1137,7 +1223,6 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                                 albums.map { album ->
                                     val s = albumStats[album.id]
                                     album.toItem(
-                                        includeDate = false,
                                         lastPlayed = s?.lastPlayed,
                                         effectivePlayCount = maxOf(album.playCount, s?.playCount ?: 0),
                                     )
@@ -1151,8 +1236,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                                 "Tracks",
                                 listOf(
                                     ShelfItem(
-                                        title = "Downloaded songs",
-                                        subtitle = "${songs.size} songs",
+                                        title = text(R.string.downloaded_songs),
+                                        subtitle = songCountLabel(songs.size),
                                         thumbnailUrl = songs.firstOrNull()?.let { cover(it.coverArt) },
                                         videoId = null,
                                         browseId = "offline:songs",
@@ -1183,7 +1268,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     playlistRows.map { it.toItem() },
             )
             val albumStats = db.albumStats(gen)
-            val albums = db.queryAlbums(gen)
+            val albums = albumReleaseOrder(db.queryAlbums(gen))
             val artists = db.queryArtists(gen)
             val genres = db.queryGenres(gen)
             val songCount = allSongCount(db, gen)
@@ -1211,7 +1296,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                             genres.map { genre ->
                                 ShelfItem(
                                     title = genre,
-                                    subtitle = "Genre",
+                                    subtitle = text(R.string.song_info_genre),
                                     thumbnailUrl = cover(
                                         firstCover(db, "albums", gen, "genre=?", arrayOf(genre))
                                             ?: firstCover(db, "songs", gen, "genre=?", arrayOf(genre)),
@@ -1229,8 +1314,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                             "Tracks",
                             listOf(
                                 ShelfItem(
-                                    title = "All tracks",
-                                    subtitle = "$songCount songs",
+                                    title = text(R.string.all_tracks),
+                                    subtitle = songCountLabel(songCount),
                                     thumbnailUrl = firstCover(db, "songs", gen)?.let { cover(it) },
                                     videoId = null,
                                     browseId = "subsonic:tracks",
@@ -1354,8 +1439,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 val rows = db.querySongsByIds(gen, offlineIds.orEmpty())
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
-                        title = "Downloaded songs",
-                        subtitle = "${rows.size} songs",
+                        title = text(R.string.downloaded_songs),
+                        subtitle = songCountLabel(rows.size),
                         thumbnailUrl = rows.firstOrNull()?.let { cover(it.coverArt) },
                     ),
                     songs = rows.map { it.toSong() },
@@ -1373,8 +1458,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 ).visible()
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
-                        title = "Liked Music",
-                        subtitle = "${rows.size} songs",
+                        title = text(R.string.auto_liked),
+                        subtitle = songCountLabel(rows.size),
                         thumbnailUrl = rows.firstOrNull()?.let { cover(it.coverArt) },
                     ),
                     songs = rows.map { it.toSong() },
@@ -1392,7 +1477,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = playlist.name,
-                        subtitle = playlist.owner.ifBlank { "${entries.size} songs" },
+                        subtitle = playlist.owner.ifBlank { songCountLabel(entries.size) },
                         thumbnailUrl = cover(playlist.coverArt) ?: entries.firstOrNull()?.second?.let { cover(it.coverArt) },
                     ),
                     songs = entries.map { (pos, row) -> row.toSong(entryToken(pos, row.id)) },
@@ -1413,8 +1498,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 }
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
-                        title = "All tracks",
-                        subtitle = "$total songs",
+                        title = text(R.string.all_tracks),
+                        subtitle = songCountLabel(total),
                         thumbnailUrl = firstCover(db, "songs", gen)?.let { cover(it) },
                     ),
                     songs = rows.map { it.toSong() },
@@ -1442,11 +1527,11 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                         limit = pageSize,
                     )
                 }
-                val title = if (browseId == "subsonic:random") "Random songs" else "Recently added"
+                val title = if (browseId == "subsonic:random") text(R.string.random_songs) else text(R.string.recently_added)
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = title,
-                        subtitle = "${rows.size} songs",
+                        subtitle = songCountLabel(rows.size),
                         thumbnailUrl = rows.firstOrNull()?.let { cover(it.coverArt) },
                     ),
                     songs = rows.map { it.toSong() },
@@ -1470,7 +1555,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = genre,
-                        subtitle = "Genre • $total songs",
+                        subtitle = "${text(R.string.song_info_genre)} • ${songCountLabel(total)}",
                         thumbnailUrl = cover(
                             firstCover(db, "albums", gen, "genre=?", arrayOf(genre))
                                 ?: firstCover(db, "songs", gen, "genre=?", arrayOf(genre)),
@@ -1494,7 +1579,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = artist.name,
-                        subtitle = "Artist",
+                        subtitle = artistTypeLabel(),
                         thumbnailUrl = cover(artist.coverArt),
                     ),
                     songs = rows.map { it.toSong() },
@@ -1515,10 +1600,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 BrowsePageData(
                     header = InnertubeParser.BrowseHeader(
                         title = album.name,
-                        subtitle = listOfNotNull(
-                            "Album",
-                            album.artist.takeIf { it.isNotBlank() },
-                        ).joinToString(" • "),
+                        subtitle = album.detailHeaderSubtitle(),
                         thumbnailUrl = cover(album.coverArt),
                     ),
                     songs = rows.map { it.toSong() },
@@ -1658,11 +1740,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 (savedAlbums == null || album.id in savedAlbums) &&
                     album.label.orEmpty().split(',').any { it.trim().equals(label.trim(), ignoreCase = true) }
             }
-            .sortedWith(
-                compareByDescending<SubAlbumRow> { it.releaseDate.orEmpty() }
-                    .thenByDescending { it.year }
-                    .thenBy { it.name.lowercase() },
-            )
+            .let(::albumReleaseOrder)
         val albumIds = albums.map { it.id }
         // Query only this label's albums in bounded chunks. Reading every song
         // and filtering in memory filled a whole-table cursor and hit LMS rows
@@ -1691,10 +1769,10 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
             moreSongsBrowseId = null,
             sections = buildList {
                 if (fullAlbums.isNotEmpty()) {
-                    add(HomeShelf("Albums", fullAlbums.map { it.toItem(includeDate = false) }))
+                    add(HomeShelf("Albums", fullAlbums.map { it.toItem(discography = true) }))
                 }
                 if (singlesAndEps.isNotEmpty()) {
-                    add(HomeShelf("Singles & EPs", singlesAndEps.map { it.toItem(includeDate = false) }))
+                    add(HomeShelf("Singles & EPs", singlesAndEps.map { it.toItem(discography = true) }))
                 }
             },
             thumbnailUrl = albums.firstOrNull()?.let { cover(it.coverArt) },
@@ -1720,12 +1798,13 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
             val artistLike = likeArg("\"${artist.id}\"")
             // Album artist credits can name several artists; every credited
             // album artist belongs on this discography, not only the first id.
-            val albums = db.queryAlbums(
-                gen,
-                where = """artistId=? OR artistCredits LIKE ? ESCAPE '\'""",
-                args = arrayOf(artist.id, artistLike),
-                order = "COALESCE(NULLIF(year,0),0) DESC, name COLLATE NOCASE",
-            ).filter { savedAlbums == null || it.id in savedAlbums }
+            val albums = albumReleaseOrder(
+                db.queryAlbums(
+                    gen,
+                    where = """artistId=? OR artistCredits LIKE ? ESCAPE '\'""",
+                    args = arrayOf(artist.id, artistLike),
+                ).filter { savedAlbums == null || it.id in savedAlbums },
+            )
             val albumIds = albums.mapTo(HashSet()) { it.id }
             // The landing page only needs the top handful; the full page keeps
             // every matching track so Play/Shuffle still queue the artist's
@@ -1773,7 +1852,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                     val row = db.queryArtistById(gen, id)
                     ShelfItem(
                         title = row?.name?.takeIf { it.isNotBlank() } ?: ref.name,
-                        subtitle = "Artist",
+                        subtitle = artistTypeLabel(),
                         thumbnailUrl = cover(row?.coverArt),
                         videoId = null,
                         browseId = id,
@@ -1784,10 +1863,10 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 moreSongsBrowseId = null,
                 sections = buildList {
                     if (fullAlbums.isNotEmpty()) {
-                        add(HomeShelf("Albums", fullAlbums.map { it.toItem(includeDate = false) }))
+                        add(HomeShelf("Albums", fullAlbums.map { it.toItem(discography = true) }))
                     }
                     if (singlesAndEps.isNotEmpty()) {
-                        add(HomeShelf("Singles & EPs", singlesAndEps.map { it.toItem(includeDate = false) }))
+                        add(HomeShelf("Singles & EPs", singlesAndEps.map { it.toItem(discography = true) }))
                     }
                     if (similar.isNotEmpty()) {
                         add(HomeShelf("Similar artists", similar))
@@ -1887,7 +1966,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
                 UserPlaylist(
                     playlistId = row.id,
                     title = row.name,
-                    subtitle = if (row.songCount > 0) "${row.songCount} songs" else row.owner,
+                    subtitle = if (row.songCount > 0) songCountLabel(row.songCount) else row.owner,
                     thumbnailUrl = cover(row.coverArt) ?: db.firstPlaylistCover(row.id),
                 )
             }
@@ -1905,8 +1984,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
             val likedCover = firstCover(db, "songs", gen, "starred=1")
             val playlists = db.queryPlaylists(gen)
             val likedCard = ShelfItem(
-                title = "Liked Music",
-                subtitle = "$likedCount songs",
+                title = text(R.string.auto_liked),
+                subtitle = songCountLabel(likedCount),
                 thumbnailUrl = likedCover?.let { cover(it) },
                 videoId = null,
                 browseId = YtMusicRepository.LIKED_MUSIC,
@@ -2063,8 +2142,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         if (anySong != null) {
             add(
                 ShelfItem(
-                    title = "Random mix",
-                    subtitle = "Local library",
+                    title = text(R.string.random_mix),
+                    subtitle = text(R.string.local_library),
                     thumbnailUrl = cover(anySong.coverArt),
                     videoId = null,
                     browseId = "subsonic:random",
@@ -2079,8 +2158,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         if (recent != null) {
             add(
                 ShelfItem(
-                    title = "Recently added",
-                    subtitle = "Local library",
+                    title = text(R.string.recently_added),
+                    subtitle = text(R.string.local_library),
                     thumbnailUrl = cover(recent.coverArt),
                     videoId = null,
                     browseId = "subsonic:recent",
@@ -2091,8 +2170,8 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
         if (likedCover != null) {
             add(
                 ShelfItem(
-                    title = "Liked Music",
-                    subtitle = "Favorites",
+                    title = text(R.string.auto_liked),
+                    subtitle = text(R.string.favorites),
                     thumbnailUrl = cover(likedCover),
                     videoId = null,
                     browseId = YtMusicRepository.LIKED_MUSIC,
@@ -2103,7 +2182,7 @@ class SubsonicBackendImpl(private val database: SubsonicDatabase) : SubsonicBack
             add(
                 ShelfItem(
                     title = genre,
-                    subtitle = "Genre mix",
+                    subtitle = text(R.string.genre_mix),
                     thumbnailUrl = cover(
                         firstCover(db, "albums", gen, "genre=?", arrayOf(genre))
                             ?: firstCover(db, "songs", gen, "genre=?", arrayOf(genre)),

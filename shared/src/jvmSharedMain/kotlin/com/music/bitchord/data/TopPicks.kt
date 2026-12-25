@@ -391,9 +391,16 @@ object TopPicks {
             // The release shelves are the ones of albums (MPRE… pages). Each is
             // newest first, so only its lead card is a candidate.
             artist.page.sections
-                .mapNotNull { shelf -> shelf.items.firstOrNull()?.takeIf { it.browseId?.startsWith("MPRE") == true } }
+                .mapNotNull { shelf ->
+                    shelf.items.firstOrNull()?.takeIf { item ->
+                        val id = item.browseId
+                        id?.startsWith("MPRE") == true || id?.startsWith("al-") == true
+                    }
+                }
                 .map { item ->
-                    Candidate(rank, artist, item, yearOf(item.subtitle), SINGLE.containsMatchIn(item.subtitle))
+                    val single = item.releaseType in setOf("single", "ep") ||
+                        SINGLE.containsMatchIn(item.subtitle)
+                    Candidate(rank, artist, item, yearOf(item.subtitle), single)
                 }
         }
         // Newest year first. Within a year a single wins: a bare-year "album"

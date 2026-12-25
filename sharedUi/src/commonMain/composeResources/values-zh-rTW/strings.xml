@@ -223,4 +223,22 @@
     <string name="mixes_yours">你的混音</string>
     <string name="mixes_none">暫無混音。繼續收聽，YouTube Music 會為你生成混音。</string>
     <string name="home_chip_empty">這裡暫時沒有內容。</string>
+    <string name="shelf_downloaded_albums">Downloaded albums</string>
+    <string name="shelf_downloaded_songs">Downloaded songs</string>
+    <string name="shelf_recently_added">Recently added</string>
+    <string name="shelf_recently_played">Recently played</string>
+    <string name="shelf_favorites">Favorites</string>
+    <string name="shelf_random_albums">Random albums</string>
+    <string name="shelf_random_songs">Random songs</string>
+    <string name="shelf_random_picks">Random picks</string>
+    <string name="shelf_random_mix">Random mix</string>
+    <string name="shelf_local_library">Local library</string>
+    <string name="shelf_genre_mix">Genre mix</string>
+    <string name="shelf_singles_eps">Singles &amp; EPs</string>
+    <string name="shelf_similar_artists">Similar artists</string>
+    <string name="shelf_all_tracks">All tracks</string>
+    <string name="shelf_songs">Songs</string>
+    <string name="shelf_tracks">Tracks</string>
+    <string name="shelf_genres">Genres</string>
+    <string name="shelf_discover">Discover</string>
 </resources>

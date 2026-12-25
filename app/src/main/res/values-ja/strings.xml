@@ -1716,7 +1716,6 @@
     <string name="connect_footer">同じWi-FiまたはEthernetネットワーク、このスマートフォンのテザリング、USBテザリングで利用できます。ペア設定したPCは、再起動やIPアドレスの変更後も自動で再接続します。</string>
     <string name="record_label">レコードレーベル</string>
     <string name="subsonic_server_settings">サーバー設定</string>
-    <string name="release_date">リリース日</string>
     <string name="release_type_album">アルバム</string>
     <string name="release_type_single">シングル</string>
     <string name="release_type_ep">EP</string>
@@ -1730,8 +1729,8 @@
     <string name="overview">概要</string>
     <string name="album_type">アルバムの種類</string>
     <string name="play_count">再生回数</string>
-    <string name="singles_eps">シングル・EP</string>
-    <string name="similar_artists">似ているアーティスト</string>
+    <string name="singles_eps">シングルと EP</string>
+    <string name="similar_artists">おすすめのアーティスト</string>
     <string name="song_info_genre">ジャンル</string>
     <string name="song_info_track">トラック</string>
     <string name="song_info_duration">再生時間</string>
@@ -1746,4 +1745,17 @@
     <string name="offline_when_wifi_disconnected_subtitle">Wi-Fiに接続していない時は自動でオフラインモードにする</string>
     <string name="offline_when_vpn_connected">VPN接続時にオフライン</string>
     <string name="offline_when_vpn_connected_subtitle">VPN接続中は自動でオフラインモードにする</string>
+    <string name="downloaded_albums">ダウンロード済みのアルバム</string>
+    <string name="all_tracks">すべての曲</string>
+    <string name="recently_added">最近追加</string>
+    <string name="recently_played">最近再生した曲</string>
+    <string name="random_albums">ランダムなアルバム</string>
+    <string name="random_songs">ランダムな曲</string>
+    <string name="random_picks">ランダムなピックアップ</string>
+    <string name="random_mix">ランダムミックス</string>
+    <string name="local_library">ローカルライブラリ</string>
+    <string name="favorites">お気に入り</string>
+    <string name="genre_mix">ジャンルのミックス</string>
+    <string name="genres">ジャンル</string>
+    <string name="release_year">%1$d年</string>
 </resources>

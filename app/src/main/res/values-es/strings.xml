@@ -1721,7 +1721,6 @@
     <string name="connect_footer">Funciona en la misma red Wi-Fi o Ethernet, en el punto de acceso de este teléfono y mediante anclaje por USB. Un PC vinculado se vuelve a conectar solo, incluso tras reiniciarse o cambiar de dirección IP.</string>
     <string name="record_label">Record label</string>
     <string name="subsonic_server_settings">Server settings</string>
-    <string name="release_date">Release date</string>
     <string name="release_type_album">Album</string>
     <string name="release_type_single">Single</string>
     <string name="release_type_ep">EP</string>
@@ -1751,4 +1750,17 @@
     <string name="offline_when_wifi_disconnected_subtitle">Automatically switch to offline mode without Wi-Fi</string>
     <string name="offline_when_vpn_connected">Offline when VPN is connected</string>
     <string name="offline_when_vpn_connected_subtitle">Automatically switch to offline mode while a VPN is active</string>
+    <string name="downloaded_albums">Downloaded albums</string>
+    <string name="all_tracks">All tracks</string>
+    <string name="recently_added">Recently added</string>
+    <string name="recently_played">Recently played</string>
+    <string name="random_albums">Random albums</string>
+    <string name="random_songs">Random songs</string>
+    <string name="random_picks">Random picks</string>
+    <string name="random_mix">Random mix</string>
+    <string name="local_library">Local library</string>
+    <string name="favorites">Favorites</string>
+    <string name="genre_mix">Genre mix</string>
+    <string name="genres">Genres</string>
+    <string name="release_year">%1$d</string>
 </resources>

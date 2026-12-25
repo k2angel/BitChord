@@ -3574,7 +3574,7 @@ private fun BitChordApp(
                                         val subtitle = if (id.startsWith("label:")) {
                                             context.getString(R.string.record_label)
                                         } else {
-                                            "Artist"
+                                            context.getString(R.string.artist)
                                         }
                                         viewModel.openDetail(id, name, subtitle, null, BrowseType.ARTIST)
                                     },
@@ -4086,8 +4086,10 @@ private fun BitChordApp(
                             AppRoute.Downloads -> stringResource(R.string.downloads)
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
-                            is AppRoute.LibraryShowAll -> route.shelf.title
-                            is AppRoute.ArtistShelf -> com.music.bitchord.ui.screens.localizedShelfTitle(route.shelf.title)
+                            is AppRoute.LibraryShowAll ->
+                                com.music.bitchord.ui.screens.localizeShelfTitle(route.shelf.title)
+                            is AppRoute.ArtistShelf ->
+                                com.music.bitchord.ui.screens.localizeShelfTitle(route.shelf.title)
                             AppRoute.Moods -> stringResource(R.string.find_your_mood)
                             AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                             AppRoute.SubsonicServer -> stringResource(R.string.account_scrobbling)
@@ -4104,7 +4106,8 @@ private fun BitChordApp(
                             AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                             AppRoute.Replay -> stringResource(R.string.replay)
                             null -> when {
-                                detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
+                                detail != null && detailActiveShelf != null ->
+                                    com.music.bitchord.ui.screens.localizeShelfTitle(detailActiveShelf?.title.orEmpty())
                                 detail != null -> detail.title
                                 selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                                 else -> tabs[selectedTab].let {
