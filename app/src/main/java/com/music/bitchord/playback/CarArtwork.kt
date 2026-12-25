@@ -206,7 +206,9 @@ class CarArtworkProvider : ContentProvider() {
         val (read, write) = ParcelFileDescriptor.createReliablePipe()
         loads.launch {
             try {
-                val bytes = withTimeoutOrNull(5_000) { CarArtwork.loadOnce(key) { CarArtwork.coverBytes(context, url) } }
+                val bytes = withTimeoutOrNull(15_000) {
+                    CarArtwork.loadOnce(key) { CarArtwork.coverBytes(context, url) }
+                }
                 if (bytes == null) write.closeWithError("no cover for $key")
                 else ParcelFileDescriptor.AutoCloseOutputStream(write).use { it.write(bytes) }
             } catch (e: Exception) {

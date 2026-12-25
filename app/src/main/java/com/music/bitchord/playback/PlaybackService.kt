@@ -2470,7 +2470,7 @@ class PlaybackService : MediaLibraryService() {
         controller.start()
 
         val initialSessionPlayer = newSessionPlayer(exoPlayer, controller)
-        val facade = StableSessionPlayer(initialSessionPlayer, artwork = ::squareStills, shownParameters = ::carSpeed, reportOwnJumps = { !inCar })
+        val facade = StableSessionPlayer(initialSessionPlayer, artwork = ::sessionArtwork, shownParameters = ::carSpeed, reportOwnJumps = { !inCar })
         sessionFacade = facade
         StableSessionPlayer.running = facade
         mediaSession = MediaLibrarySession.Builder(
@@ -2547,7 +2547,7 @@ class PlaybackService : MediaLibraryService() {
         if (facade != null) {
             facade.switchTo(next)
         } else {
-            val replacement = StableSessionPlayer(next, artwork = ::squareStills, shownParameters = ::carSpeed, reportOwnJumps = { !inCar })
+            val replacement = StableSessionPlayer(next, artwork = ::sessionArtwork, shownParameters = ::carSpeed, reportOwnJumps = { !inCar })
             sessionFacade = replacement
             StableSessionPlayer.running = replacement
             mediaSession?.player = replacement
@@ -12227,14 +12227,21 @@ class PlaybackService : MediaLibraryService() {
     )
 
     /**
-     * A music video's still as the session shows it: [CarArtworkProvider]'s square crop. The car
-     * loads its player's and queue's artwork from this URI itself, and a still drawn whole sits
-     * letterboxed there; the app's own controllers read the original back through [CarArtwork.original].
+     * Routes every session-visible artwork URL through [CarArtworkProvider] as a content URI.
+     *
+     * SystemUI's Quick Settings media player and Android Auto fetch artwork themselves and are
+     * unreliable with authenticated/remote or cleartext URLs. The provider resolves the original
+     * URL through the app's own Coil cache and mounts it locally, while the app's controllers
+     * recover the original URL through [CarArtwork.original].
      */
-    private fun squareStills(metadata: MediaMetadata): MediaMetadata =
-        metadata.artworkUri?.toString()?.let { CarArtwork.squareStill(it, "$packageName.carart") }
-            ?.let { metadata.buildUpon().setArtworkUri(Uri.parse(it)).build() }
-            ?: metadata
+    private fun sessionArtwork(metadata: MediaMetadata): MediaMetadata {
+        val raw = metadata.artworkUri?.toString() ?: return metadata
+        if (raw.startsWith("android.resource://") || raw.contains(".carart/")) return metadata
+        val key = CarArtwork.register(raw) ?: return metadata
+        return metadata.buildUpon()
+            .setArtworkUri(Uri.parse("content://$packageName.carart/$key"))
+            .build()
+    }
 
     /**
      * The speed the session shows: in a car, the listener's own, not the tempo match's.
