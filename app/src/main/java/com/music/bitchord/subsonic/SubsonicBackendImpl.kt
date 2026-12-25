@@ -128,25 +128,11 @@ class SubsonicBackendImpl(
             releaseYearLabel(),
         ).joinToString(" • ")
 
-    /** The English release word BitChord's standard album header parser recognizes. */
-    private fun SubAlbumRow.headerTypeWord(): String = when (primaryReleaseType()) {
-        "single" -> "Single"
-        "ep" -> "EP"
-        "compilation" -> "Compilation"
-        "soundtrack" -> "Soundtrack"
-        "live" -> "Live"
-        "remix" -> "Remix"
-        "mixtape/street", "mixtape" -> "Mixtape"
-        "dj-mix", "dj mix" -> "DJ Mix"
-        "other" -> "Release"
-        else -> "Album"
-    }
-
     private fun SubAlbumRow.detailHeaderSubtitle(): String =
         listOfNotNull(
             artist.ifBlank { artistRefs().joinToString(", ") { it.name } }.takeIf { it.isNotBlank() },
-            headerTypeWord(),
-            releaseYearNumber()?.toString(),
+            releaseTypeLabel(primaryReleaseType()),
+            releaseYearLabel(),
         ).joinToString(" • ")
 
     private fun albumReleaseOrder(albums: List<SubAlbumRow>): List<SubAlbumRow> =
@@ -324,7 +310,7 @@ class SubsonicBackendImpl(
         generation: Long,
         where: String? = null,
         args: Array<String> = emptyArray(),
-        order: String = "COALESCE(NULLIF(releaseDate,''), printf('%04d', COALESCE(year,0))) DESC, name COLLATE NOCASE DESC, artist COLLATE NOCASE",
+        order: String = "name COLLATE NOCASE, artist COLLATE NOCASE",
         limit: Int = -1,
         offset: Int = 0,
     ): List<SubAlbumRow> {
@@ -819,12 +805,13 @@ class SubsonicBackendImpl(
                 )
                 browseId.startsWith("genre:") -> {
                     val genre = browseId.removePrefix("genre:")
-                    val albums = db.queryAlbums(
-                        gen,
-                        where = "genre=?",
-                        args = arrayOf(genre),
-                        limit = 20,
-                    )
+                    val albums = albumReleaseOrder(
+                        db.queryAlbums(
+                            gen,
+                            where = "genre=?",
+                            args = arrayOf(genre),
+                        ),
+                    ).take(20)
                     val artistsSql = """SELECT DISTINCT ar.* FROM artists ar
                         WHERE ar.generation=? AND ar.id IN (
                             SELECT artistId FROM songs WHERE generation=? AND genre=? AND artistId IS NOT NULL
@@ -1212,7 +1199,7 @@ class SubsonicBackendImpl(
                 val liked = songs.filter { it.starred }
                 LikeState.seedLiked(liked.mapTo(HashSet()) { it.id })
                 val albumStats = db.albumStats(gen)
-                val albums = albumReleaseOrder(db.queryAlbums(gen).filter { it.id in savedAlbumIds() })
+                val albums = db.queryAlbums(gen).filter { it.id in savedAlbumIds() }
                 val shelves = buildList {
                     if (albums.isNotEmpty()) {
                         add(
@@ -1266,7 +1253,7 @@ class SubsonicBackendImpl(
                     playlistRows.map { it.toItem() },
             )
             val albumStats = db.albumStats(gen)
-            val albums = albumReleaseOrder(db.queryAlbums(gen))
+            val albums = db.queryAlbums(gen)
             val artists = db.queryArtists(gen)
             val genres = db.queryGenres(gen)
             val songCount = allSongCount(db, gen)
