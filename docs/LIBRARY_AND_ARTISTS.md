@@ -27,7 +27,9 @@ Rows that predate v5 or have no array fall back to the single `artist` /
 `LibrarySort` adds `DATE_ADDED`, `RELEASE_DATE`, `LAST_PLAYED`, `PLAY_COUNT`
 and `RANDOM` alongside the existing default/title orders. The sort menu shows
 the extra options only for album shelves; playlist shelves keep the title
-orders.
+orders. Album shelves and grids default to newest release date first (the
+server's `releaseDate`, falling back to `year`), and artist/label discographies
+use the same release-date-descending order.
 
 `ShelfItem` carries the metadata `LibraryScreen.sortedForLibrary` needs:
 
@@ -64,7 +66,19 @@ fills the fields those screens use:
   Shuffle still queue the full matching list. Landing-page lookups remain capped
   at 6.
 - `getArtistInfo2.similarArtist` is stored and rendered as the localized
-  "Similar artists" shelf on artist/album-artist pages (omitted offline).
+  "Fans might also like" / Japanese "おすすめのアーティスト" shelf on
+  artist/album-artist pages (omitted offline).
+- Generated card subtitles and detail metadata follow BitChord's standard
+  formats and localized strings: discography cards show the localized year
+  (`2026年`) or `Single/EP • year`, search/browse rows show
+  `Release type • artist • year`, and album detail headers split the standard
+  `artist • release type • year` line. Metadata uses the standard track-count
+  and hours+minutes playtime resources (so long albums show `1時間5分` rather
+  than only minutes). Backend-generated labels, counts, and mood cards are
+  localized through the app's string resources, with Japanese section titles
+  such as `シングルと EP` and `おすすめのアーティスト`.
+
+
 - Artists without top tracks still resolve through their albums; label pages
   use all tracks from the label's albums for the same Play/Shuffle list while
   showing the top 20.
