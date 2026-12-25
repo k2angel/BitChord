@@ -47,12 +47,17 @@ table and filtering in memory; together with v6's capped comments this avoids
 CursorWindow overflow on large libraries. The complete label track list is
 kept for Play/Shuffle, while the screen itself shows the top 20.
 
-The Library "Show all" top bar also has a search control. It opens a filter
-field above the grid (`LibraryGridPage`) that narrows the shelf's cards by title
-or subtitle, case-insensitively, without changing the selected sort; clearing or
-closing the field restores the full grid and resets the scroll to the top. The
-"New playlist" card stays visible only while the query is empty, and an empty
-result shows the standard "nothing matches" message.
+Upstream v1.12's `SpotifyStyleLibraryPage` is used for the Library's Playlists
+and Albums "Show all" pages: it has its own always-available multi-word search
+and list/grid toggle. For those two shelves the sort row opens the same app-level
+frosted sort menu as the rest of the Library instead of a Material dropdown, and
+the sorted shelf still applies the fork's full album sort orders. Other Library
+"Show all" grids keep the fork's top-bar search control, which opens a filter
+field above the grid that narrows cards by title or subtitle, case-insensitively,
+without changing the selected sort; clearing or closing the field restores the
+full grid and resets the scroll to the top. The "New playlist" card stays visible
+only while the query is empty, and an empty result shows the standard no-match
+message.
 
 `SubsonicBackendImpl.library()` computes album last-played/play-count stats
 from the local snapshot for both normal and offline album shelves. The

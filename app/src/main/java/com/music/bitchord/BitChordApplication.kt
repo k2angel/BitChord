@@ -112,6 +112,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         migrateScriptOnlyAppLocale()
         LyricsTranslation.cacheDir = cacheDir
         authStore = AuthStore(this)
+        com.music.bitchord.data.discord.SuperProperties.init(this)
         com.music.bitchord.subsonic.SubsonicConfig.init(this, authStore)
         Http.cleartextGuard = { url -> com.music.bitchord.subsonic.SubsonicConfig.cleartextAllowed(url) }
         val subsonicDatabase = com.music.bitchord.subsonic.SubsonicDatabase(this)
@@ -259,7 +260,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                     chain.request().newBuilder()
                         .header(
                             "User-Agent",
-                            "BitChord/${BuildConfig.VERSION_NAME} (Android; +https://github.com/kushagrasinghx/BitChord)",
+                            "BitChord/${BuildConfig.VERSION_NAME} (Android; +https://github.com/TeamBitChord/BitChord)",
                         )
                         .build(),
                 )

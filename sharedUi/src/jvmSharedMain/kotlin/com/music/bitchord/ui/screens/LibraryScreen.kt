@@ -151,6 +151,16 @@ fun LibraryScreen(
                     )
                 }
             }
+            if (signedIn && state is UiState.Success) {
+                item(key = "chips") {
+                    LibraryFilterChips(
+                        shelves = state.data.shelves,
+                        onOpen = { shelf ->
+                            onShowAll(if (shelf.title == PLAYLISTS) shelf.pinnedFirst(pinnedPlaylists) else shelf)
+                        },
+                    )
+                }
+            }
             item(key = "replay") { replay() }
             if (links.isNotEmpty()) {
                 item(key = "links") { LibraryLinkList(links = links, onClick = onShelfItemClick) }
@@ -440,6 +450,10 @@ fun LibraryGridPage(
     onNewPlaylist: (() -> Unit)? = null,
     /** Whether the top bar's search control has the filter box open. */
     searching: Boolean = false,
+    /** Changes the sort from the page's own sort control, on the Playlists and Albums pages. */
+    onSortChange: ((LibrarySort) -> Unit)? = null,
+    /** Opens the app-level frosted sort menu from the Spotify-style page's sort control. */
+    onSortClick: (() -> Unit)? = null,
 ) {
     // Re-read live rather than trusting [shelf] to already be sorted: this page
     // is opened from a snapshot (see `AppRoute.LibraryShowAll`), and a
@@ -475,6 +489,22 @@ fun LibraryGridPage(
     // pinned cards included.
     val sortedShelf = shelf.pinnedFirst(pinnedPlaylists)
         .sortedForLibrary(librarySort, albumShelf, randomSeed)
+    if (usesSpotifyStylePage(shelf)) {
+        SpotifyStyleLibraryPage(
+            shelf = sortedShelf,
+            gridState = gridState,
+            pinnedPlaylists = pinnedPlaylists,
+            sort = librarySort,
+            onSortChange = onSortChange,
+            onSortClick = onSortClick,
+            onItemClick = onItemClick,
+            onItemLongPress = onItemLongPress,
+            contentPadding = contentPadding,
+            modifier = modifier,
+            onNewPlaylist = onNewPlaylist,
+        )
+        return
+    }
     val filteredItems = remember(sortedShelf.items, query) {
         sortedShelf.items.filter { it.matchesLibrarySearch(query) }
     }

@@ -50,11 +50,13 @@ The app keeps BitChord's UI, player, local playback, downloads, Cast, lyrics, Di
 - Artist and label pages show albums, singles/EPs, top songs and similar artists from `getArtistInfo2`.
 - Album pages include the Overview section with record label, release type, play count and release date.
 - Library improvements:
+  - upstream v1.12 Spotify-style list/grid pages for Playlists and Albums, with built-in multi-word search;
   - album sort orders: default alphabetical, title A–Z/Z–A, date added, release date, last played, play count and random;
   - explicit release-date sorting uses release date descending, then album title descending;
-  - frosted sort menu consistent with the album page;
+  - sort menus from the Library "Show all" pages reuse the app's frosted sort panel;
   - circular artist cards in the Library;
   - search in every Library "Show all" grid, filtering cards by title or subtitle.
+- Inherited from upstream v1.12: lock screen player, smart track buffering, the new AutoMix planner, karaoke/vocal-stem updates and other upstream playback and UI fixes.
 
 ### Playback, downloads and offline mode
 
