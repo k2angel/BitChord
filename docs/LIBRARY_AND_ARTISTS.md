@@ -37,9 +37,10 @@ orders.
 - `playCount`: `max(album.playCount, sum(song.playCount))`.
 
 Label pages (`buildLabelPage`) query only the matching albums' songs in
-chunked `albumId IN (...)` statements with a limit, rather than loading the
-whole `songs` table and filtering in memory; together with v6's capped
-comments this avoids CursorWindow overflow on large libraries.
+chunked `albumId IN (...)` statements, rather than loading the whole `songs`
+table and filtering in memory; together with v6's capped comments this avoids
+CursorWindow overflow on large libraries. The complete label track list is
+kept for Play/Shuffle, while the screen itself shows the top 20.
 
 `SubsonicBackendImpl.library()` computes album last-played/play-count stats
 from the local snapshot for both normal and offline album shelves. The
@@ -48,6 +49,25 @@ refreshes the Library feed when opened for an album shelf, so local plays made
 since the last feed load are reflected. Changing sort scrolls the grid back to
 the top; `RANDOM` uses a seed remembered per shelf title + sort so scrolling
 does not reshuffle the grid.
+
+## Detail-page parity with BitChord
+
+Album, artist, album-artist and label routes all open the app's standard
+BitChord `DetailScreen` (release layout for albums, artist layout for the
+other three, with the album Overview section kept). The Subsonic backend now
+fills the fields those screens use:
+
+- Artist/album-artist pages credit every album whose `artistCredits` contains
+  the artist, not only `artistId = ...`.
+- Top songs include track-credit and album-artist tracks and sort by
+  `playCount` then last played, so the display shows the top 20 while Play and
+  Shuffle still queue the full matching list. Landing-page lookups remain capped
+  at 6.
+- `getArtistInfo2.similarArtist` is stored and rendered as the localized
+  "Similar artists" shelf on artist/album-artist pages (omitted offline).
+- Artists without top tracks still resolve through their albums; label pages
+  use all tracks from the label's albums for the same Play/Shuffle list while
+  showing the top 20.
 
 ## Circular Library artists
 
