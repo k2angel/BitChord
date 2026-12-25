@@ -120,22 +120,26 @@ class DownloadStoreTest {
     // ---- What the file is called -------------------------------------------
 
     @Test
-    fun `the name is artist then title, and carries the extension asked for`() {
+    fun `the name is just the track id and extension, not title or artist`() {
         assertEquals(
-            "Arijit Singh - Kesariya.flac",
+            "abc123.flac",
             DownloadStore.fileNameFor(song("Kesariya", "Arijit Singh"), "flac"),
+        )
+        assertEquals(
+            DownloadStore.fileNameFor(song("One", "Artist A"), "m4a"),
+            DownloadStore.fileNameFor(song("Two", "Artist B"), "m4a"),
         )
     }
 
     @Test
     fun `characters a volume or a shell would object to are replaced`() {
-        val name = DownloadStore.fileNameFor(song("A/B: C?", "D|E"), "m4a")
-        assertEquals("D E - A B C.m4a", name)
+        val name = DownloadStore.fileNameFor(song("A/B: C?", "D|E", videoId = "tr:1/2?3"), "m4a")
+        assertEquals("tr 1 2 3.m4a", name)
     }
 
     @Test
-    fun `a row with nothing to name it falls back to the video id`() {
-        assertEquals("xyz789.m4a", DownloadStore.fileNameFor(song("", "", "xyz789"), "m4a"))
+    fun `an empty id falls back to a generic name`() {
+        assertEquals("track.m4a", DownloadStore.fileNameFor(song("Title", "Artist", videoId = ""), "m4a"))
     }
 
     // ---- What quality is kept ----------------------------------------------

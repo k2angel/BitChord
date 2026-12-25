@@ -1,6 +1,5 @@
 package com.music.bitchord.download
 
-import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,9 +8,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -230,7 +227,6 @@ object PlaylistSync {
         // repeat that check.
         if (approved || likedOnly) running.lock() else if (!running.tryLock()) return
         try {
-            if (!storageWritable(context)) return
             var whole = true
             if (!likedOnly && AppSettings.syncDownloadedPlaylists.value) {
                 for (id in Downloads.collections.value.keys) {
@@ -354,15 +350,6 @@ object PlaylistSync {
         val arrived = missing.count { it.videoId in handled && it.videoId in Downloads.saved.value }
         if (announce && arrived > 0) post(context, notification, doneNotification(context, record.title, arrived))
     }
-
-    /**
-     * Below Android 10 an exported download needs a permission only a window can
-     * ask for, and every track would fail for the want of it.
-     */
-    private fun storageWritable(context: Context): Boolean =
-        !AppSettings.exportDownloads.value || !DownloadStore.needsLegacyPermission() ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
 
     // ---- Reading a playlist -------------------------------------------------
 

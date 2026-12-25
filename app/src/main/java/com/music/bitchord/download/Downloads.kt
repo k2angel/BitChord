@@ -29,11 +29,9 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1327,123 +1325,80 @@ object Downloads {
         val route = plan.route ?: error("Nothing to download")
 
         var pending: DownloadStore.Pending? = null
-        var lyrics: Deferred<LyricsTag.Embeddable?>? = null
-        var artwork: Deferred<MediaTagger.Artwork?>? = null
         try {
-            coroutineScope {
-                // Started before the transfer rather than after it, so four lyric
-                // services are being raced while the bytes are already moving. Done
-                // after the commit instead, every download would pay the slowest of
-                // them in dead time — and it is a *suspending* wait, so it would sit
-                // in the one stretch of this function that has no way back: past the
-                // commit, [pending] is null and a cancellation there would abandon a
-                // finished file that nothing has recorded yet. Awaited below while
-                // there is still a pending destination to abort.
-                //
-                // [LyricsTag.forTrack] is contracted not to throw for anything but
-                // cancellation, and that contract is load-bearing here: this is a
-                // plain child of the scope, so a failure inside it would cancel the
-                // download it was only meant to decorate.
-                // HLS has no tag container, but its private offline package has
-                // sidecars for exactly the same lyrics and full-resolution cover.
-                if (route.taggable && (route.offlineHls != null || MediaTagger.carriesTags(route.extension))) {
-                    lyrics = async { LyricsTag.forTrack(track) }
-                    artwork = async { MediaTagger.artworkFor(context, track) }
-                }
-
-                val name = DownloadStore.fileNameFor(track, route.extension)
-                val alreadyThere = DownloadStore.existing(context, name)
-                if (alreadyThere != null && isOwnedDownload(id, alreadyThere.toString(), _saved.value)) {
-                    // Only this song's own earlier file may be adopted. Two
-                    // different recordings can sanitise to the same name.
-                    Log.d(TAG, "$name is already in Music; adopting it")
-                    remember(song, track, alreadyThere)
-                    DownloadSession.done(id)
-                    clear(id)
-                    return@coroutineScope
-                }
-
-                val manifest = route.offlineHls
-                if (manifest != null) {
-                    val onSegment: (Long, Long) -> Unit = { written, total ->
-                        val fraction = written.toFloat() / total
-                        _active.update { it + (id to DownloadState.Running(fraction)) }
-                        DownloadSession.running(id, fraction)
-                    }
-                    val savedUri = if (manifest.dash) {
-                        OfflineDash.save(
-                            context = context,
-                            id = id,
-                            url = manifest.url,
-                            headers = manifest.headers,
-                            onProgress = onSegment,
-                            lyrics = lyrics?.await(),
-                            artwork = artwork?.await(),
-                        )
-                    } else {
-                        OfflineHls.save(
-                            context = context,
-                            id = id,
-                            url = manifest.url,
-                            headers = manifest.headers,
-                            onProgress = onSegment,
-                            lyrics = lyrics?.await(),
-                            artwork = artwork?.await(),
-                        )
-                    }
-                    remember(song, track, savedUri, route.downloadFormat)
-                    DownloadSession.done(id)
-                    clear(id)
-                    Log.d(TAG, "saved offline ${if (manifest.dash) "DASH" else "HLS"} package for $name")
-                    return@coroutineScope
-                }
-
-                // Reservation and allocation happen together, so two workers
-                // finishing the same artist/title cannot choose one name.
-                val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType)
-                pending = destination
-                destination.openStream().use { sink ->
-                    var checkedAt = 0L
-                    route.write(sink) { written, total ->
-                        val fraction = written.toFloat() / total
-                        _active.update { it + (id to DownloadState.Running(fraction)) }
-                        DownloadSession.running(id, fraction)
-                        // The length is known here, so the remainder is exact
-                        // rather than estimated: this is the one place a doomed
-                        // transfer can be stopped with a real number to report.
-                        if (written - checkedAt >= SPACE_RECHECK_BYTES) {
-                            checkedAt = written
-                            DownloadStore.requireTransferSpace(
-                                context,
-                                (total - written).takeIf { it > 0 },
-                            )
-                        }
-                    }
-                }
-                val words = lyrics?.await()
-                val cover = artwork?.await()
-                // Publish only after metadata is part of the file. This keeps
-                // concurrent album workers from exposing untagged tracks.
-                MediaTagger.embed(context, destination.tagUri, track, route.extension, words, cover)
-                val artworkUri = MediaTagger.persistArtwork(context, track.thumbnailUrl, cover)
-                val savedUri = destination.commit()
-                pending = null
-                remember(song, track, savedUri, route.downloadFormat, artworkUri)
+            val name = DownloadStore.fileNameFor(track, route.extension)
+            val alreadyThere = DownloadStore.existing(context, name)
+            if (alreadyThere != null && isOwnedDownload(id, alreadyThere.toString(), _saved.value)) {
+                // Only this song's own earlier file may be adopted.
+                Log.d(TAG, "$name is already saved; adopting it")
+                remember(song, track, alreadyThere)
                 DownloadSession.done(id)
                 clear(id)
-                Log.d(TAG, "saved $name")
+                return
             }
+
+            val manifest = route.offlineHls
+            if (manifest != null) {
+                val onSegment: (Long, Long) -> Unit = { written, total ->
+                    val fraction = written.toFloat() / total
+                    _active.update { it + (id to DownloadState.Running(fraction)) }
+                    DownloadSession.running(id, fraction)
+                }
+                val savedUri = if (manifest.dash) {
+                    OfflineDash.save(
+                        context = context,
+                        id = id,
+                        url = manifest.url,
+                        headers = manifest.headers,
+                        onProgress = onSegment,
+                    )
+                } else {
+                    OfflineHls.save(
+                        context = context,
+                        id = id,
+                        url = manifest.url,
+                        headers = manifest.headers,
+                        onProgress = onSegment,
+                    )
+                }
+                remember(song, track, savedUri, route.downloadFormat)
+                DownloadSession.done(id)
+                clear(id)
+                Log.d(TAG, "saved offline ${if (manifest.dash) "DASH" else "HLS"} package for $name")
+                return
+            }
+
+            // Reservation and allocation happen together, so two workers
+            // finishing the same track cannot choose one name.
+            val destination = DownloadStore.reserveAndBegin(context, name, route.mimeType)
+            pending = destination
+            destination.openStream().use { sink ->
+                var checkedAt = 0L
+                route.write(sink) { written, total ->
+                    val fraction = written.toFloat() / total
+                    _active.update { it + (id to DownloadState.Running(fraction)) }
+                    DownloadSession.running(id, fraction)
+                    // The length is known here, so the remainder is exact
+                    // rather than estimated: this is the one place a doomed
+                    // transfer can be stopped with a real number to report.
+                    if (written - checkedAt >= SPACE_RECHECK_BYTES) {
+                        checkedAt = written
+                        DownloadStore.requireTransferSpace(
+                            context,
+                            (total - written).takeIf { it > 0 },
+                        )
+                    }
+                }
+            }
+            val savedUri = destination.commit()
+            pending = null
+            remember(song, track, savedUri, route.downloadFormat)
+            DownloadSession.done(id)
+            clear(id)
+            Log.d(TAG, "saved $name")
         } catch (e: Throwable) {
             pending?.abort()
             throw e
-        } finally {
-            // Every exit needs this, not just the failing ones: the adopt-it
-            // path above returns with the lookup still in flight, and
-            // [coroutineScope] does not return while a child of it is running —
-            // so an unwaited job would hold the whole queue up for the length of
-            // a lyrics search per already-downloaded track.
-            lyrics?.cancel()
-            artwork?.cancel()
         }
     }
 
@@ -1464,7 +1419,6 @@ object Downloads {
         val describe: String,
         /** Short premium-rendition badge shown only in BitChord's Downloads list. */
         val downloadFormat: String? = null,
-        val taggable: Boolean = true,
         val offlineHls: Manifest? = null,
         val write: suspend (OutputStream, (written: Long, total: Long) -> Unit) -> Unit,
     )
@@ -1533,15 +1487,14 @@ object Downloads {
         // MediaStore.Audio refuses audio/webm on affected Android versions.
         // Keep Opus for app-private downloads, but pin exported downloads to
         // AAC-in-MP4 for both the initial resolve and any mid-transfer retry.
-        val requireM4a = AppSettings.exportDownloads.value
-        val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, requireM4a)
+        val stream = StreamResolver.resolveForDownload(track.videoId, quality.maxKbps, false)
         return Route(
             extension = stream.downloadExtension,
             mimeType = stream.downloadMimeType,
             describe = "${stream.kbps}kbps ${stream.mimeType}",
             downloadFormat = youtubeDownloadBadge(stream.downloadExtension, stream.kbps),
             write = { sink, onProgress ->
-                Downloader.fetch(track.videoId, stream, quality.maxKbps, requireM4a, sink, onProgress)
+                Downloader.fetch(track.videoId, stream, quality.maxKbps, false, sink, onProgress)
             },
         )
     }
@@ -1592,12 +1545,6 @@ object Downloads {
                             )
                         },
                     )
-                    // Only a codec the assembler can't file gets this far, and
-                    // [keepable] has already kept it out of an export.
-                    AppSettings.exportDownloads.value -> {
-                        Log.d(TAG, "can't export a ${stream.format.summary} manifest for ${track.videoId}")
-                        null
-                    }
                     // DASH is saved *as* HLS — see [OfflineDash] for why — so
                     // both kinds land as the same package and are named for
                     // what was written rather than for what was fetched.
@@ -1623,7 +1570,6 @@ object Downloads {
      * [routeFor] gives.
      */
     private fun cachedRoute(copy: AudioCache.CompleteCopy): Route? {
-        if (copy.extension == "webm" && AppSettings.exportDownloads.value) return null
         return Route(
             extension = copy.extension,
             mimeType = copy.mimeType,
@@ -1743,24 +1689,10 @@ object Downloads {
             Log.d(TAG, "${stream.format.summary}: not a file a download can keep; passing")
             return null
         }
-        val export = AppSettings.exportDownloads.value
         return when (probe) {
-            is Downloader.Probe.Manifest -> {
-                val assembles = DownloadStore.storable(stream.format.codec)?.extension in ManifestFile.EXTENSIONS
-                if (export && !assembles) {
-                    Log.d(TAG, "${stream.format.summary}: a manifest an export can't file; passing")
-                    return null
-                }
-                Kept(stream, probe)
-            }
+            is Downloader.Probe.Manifest -> Kept(stream, probe)
             is Downloader.Probe.File -> {
                 val container = probe.container
-                // MediaStore.Audio refuses audio/webm on affected Android
-                // versions — the same reason YouTube's route pins exports to AAC.
-                if (export && container == Downloader.Container.WEBM) {
-                    Log.d(TAG, "${stream.format.summary}: WebM can't be exported; passing")
-                    return null
-                }
                 val described = stream.format.copy(
                     codec = container.codec ?: stream.format.codec ?: container.extension,
                 )

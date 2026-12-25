@@ -3,7 +3,6 @@ package com.music.bitchord.download
 import android.content.Context
 import android.net.Uri
 import com.music.bitchord.data.Http
-import com.music.bitchord.data.lyrics.WORD_LYRICS_FIELD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -25,8 +24,6 @@ internal object OfflineHls {
         url: String,
         headers: Map<String, String>,
         onProgress: (Long, Long) -> Unit,
-        lyrics: LyricsTag.Embeddable?,
-        artwork: MediaTagger.Artwork?,
     ): Uri = withContext(Dispatchers.IO) {
         val root = File(File(context.filesDir, "offline-hls"), offlinePackageDirName(id))
         root.deleteRecursively()
@@ -74,8 +71,6 @@ internal object OfflineHls {
                 }
                 .lineSequence().joinToString("\n") { line -> localNames[line.trim()] ?: line }
             File(root, "playlist.m3u8").writeText(localPlaylist)
-            lyrics?.let { File(root, "lyrics.lrc").writeText(it.enhanced ?: it.plain.orEmpty()) }
-            artwork?.let { File(root, "cover.${if (it.mime.contains("png")) "png" else "jpg"}").writeBytes(it.bytes) }
             Uri.fromFile(File(root, "playlist.m3u8"))
         } catch (e: Throwable) {
             root.deleteRecursively()

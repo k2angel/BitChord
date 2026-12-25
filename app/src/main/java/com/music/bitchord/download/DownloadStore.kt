@@ -1,16 +1,9 @@
 package com.music.bitchord.download
 
-import android.content.ContentValues
 import android.content.Context
-import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.os.StatFs
-import android.provider.MediaStore
 import com.music.bitchord.data.DebugLog as Log
-import com.music.bitchord.data.settings.AppSettings
-import androidx.annotation.RequiresApi
 import com.music.bitchord.data.model.Song
 import java.io.File
 import java.io.OutputStream
@@ -58,23 +51,6 @@ object DownloadStore {
 
     /** The subfolder of Music that everything lands in. */
     const val FOLDER = "BitChord"
-
-    private val relativePath = "${Environment.DIRECTORY_MUSIC}/$FOLDER"
-
-    /**
-     * Whether saving needs `WRITE_EXTERNAL_STORAGE` asked for at runtime.
-     *
-     * Only below API 29. From there on the app writes through the media store,
-     * which grants access to rows it created and needs no permission for them —
-     * and the permission it would ask for isn't grantable anyway.
-     *
-     * Every version check in this file is written out inline rather than
-     * routed through this, deliberately: lint reads an inline `SDK_INT`
-     * comparison as a guard around the API-29 calls beside it and does not
-     * read a boolean property the same way, so hiding the check behind a name
-     * costs a `NewApi` error on the release build.
-     */
-    fun needsLegacyPermission(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
 
     private val nameLock = Any()
     private val reservedNames = HashSet<String>()
@@ -170,20 +146,14 @@ object DownloadStore {
     // ---- Naming -------------------------------------------------------------
 
     /**
-     * What the file is called: `Artist - Title.ext`.
+     * What the file is called: the track's own id and extension.
      *
-     * Artist first because a Music folder is sorted by name and nothing
-     * else — no tags to group by — so leading with the artist is the only thing
-     * that puts an album back together in the listing.
+     * Downloads live in this app's private persistent storage, so a human
+     * title in the filename adds nothing; the saved record carries the title,
+     * artist, album and cover URL for display.
      */
     fun fileNameFor(song: Song, extension: String): String {
-        val artist = sanitise(song.artist)
-        val title = sanitise(song.title)
-        val stem = when {
-            artist.isEmpty() -> title
-            title.isEmpty() -> artist
-            else -> "$artist - $title"
-        }.ifEmpty { song.videoId }
+        val stem = sanitise(song.videoId).ifEmpty { "track" }
         return "${stem.take(MAX_STEM_CHARS).trimEnd()}.$extension"
     }
 
@@ -264,30 +234,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      * have one.
      */
     fun existing(context: Context, name: String): Uri? =
-        if (!AppSettings.exportDownloads.value) {
-            privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            mediaStoreEntry(context, name)
-        } else {
-            legacyFile(name).takeIf { it.exists() }?.let(Uri::fromFile)
-        }
-
-    @RequiresApi(Build.VERSION_CODES.Q)
-    private fun mediaStoreEntry(context: Context, name: String): Uri? = runCatching {
-        context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.MediaColumns._ID),
-            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
-                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-            arrayOf(name, "%$FOLDER%"),
-            null,
-        )?.use { cursor ->
-            if (!cursor.moveToFirst()) return@use null
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.buildUpon()
-                .appendPath(cursor.getLong(0).toString())
-                .build()
-        }
-    }.onFailure { Log.w(TAG, "media store lookup failed for $name: ${it.message}") }.getOrNull()
+        privateFile(context, name).takeIf { it.exists() }?.let(Uri::fromFile)
 
     /**
      * Whether [uri] still names a file that is there.
@@ -326,13 +273,10 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      * surviving a failure and looking like a whole one.
      */
     class Pending internal constructor(
-        private val context: Context,
         val uri: Uri,
         val name: String,
-        /** Set on the legacy path only: the `.part` file being written. */
-        private val part: File?,
-        /** Set on the legacy path only: what [part] is renamed to. */
-        private val target: File?,
+        private val part: File,
+        private val target: File,
     ) {
         internal var releaseReservation: (() -> Unit)? = null
         private var reservationReleased = false
@@ -343,49 +287,25 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
             releaseReservation?.invoke()
             releaseReservation = null
         }
-        /** The bytes being built, whether this is a MediaStore row or a legacy `.part` file. */
-        val tagUri: Uri get() = part?.let(Uri::fromFile) ?: uri
+        /** The `.part` file being written. */
+        val tagUri: Uri get() = Uri.fromFile(part)
 
         fun openStream(): OutputStream =
-            part?.outputStream()
-                ?: context.contentResolver.openOutputStream(uri)
-                ?: error("Could not open $name for writing")
+            part.outputStream()
 
         /** @return the uri the finished file can be reached at. */
         fun commit(): Uri {
             try {
-                return commitNow()
+                if (!part.renameTo(target)) error("Could not finish writing $name")
+                return Uri.fromFile(target)
             } finally {
                 releaseOnce()
             }
         }
 
-        private fun commitNow(): Uri {
-            if (part != null && target != null) {
-                if (!part.renameTo(target)) error("Could not finish writing $name")
-                // Nothing indexes a file that simply appeared; without this it
-                // is on disk and invisible to every app that lists media.
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(target.absolutePath),
-                    null,
-                    null,
-                )
-                return Uri.fromFile(target)
-            }
-            context.contentResolver.update(
-                uri,
-                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-                null,
-                null,
-            )
-            return uri
-        }
-
         fun abort() {
             try {
-                part?.delete()
-                if (part == null) runCatching { context.contentResolver.delete(uri, null, null) }
+                part.delete()
             } finally {
                 releaseOnce()
             }
@@ -401,50 +321,13 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
      */
     fun begin(context: Context, name: String, mimeType: String): Pending {
         requireFreeSpace(StatFs(freeSpacePath(context)).availableBytes, MIN_FREE_BYTES)
-        if (!AppSettings.exportDownloads.value) {
-            val target = privateFile(context, name)
-            val folder = target.parentFile ?: error("No download folder")
-            if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
-            val part = File(folder, ".$name.part")
-            part.delete()
-            return Pending(context, Uri.fromFile(target), name, part = part, target = target)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            // A MIME type the audio collection doesn't recognise is not a null
-            // return but an IllegalArgumentException thrown from inside the
-            // resolver, several frames away from anything that names the
-            // download it belongs to. Every type written here came from
-            // [storable] or from the stream resolver, so landing in this branch
-            // means one of those two is wrong about this device — worth saying
-            // in those words the first time it happens again.
-            val uri = runCatching {
-                context.contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-            }.getOrElse { cause ->
-                Log.w(TAG, "the media store refused $mimeType for $name: ${cause.message}")
-                error("Android won't store ${name.substringAfterLast('.', mimeType)} files in Music")
-            } ?: error("Could not create $name in Music")
-            return Pending(context, uri, name, part = null, target = null)
-        }
-
-        val target = legacyFile(name)
-        val folder = target.parentFile ?: error("No Music folder on this device")
+        val target = privateFile(context, name)
+        val folder = target.parentFile ?: error("No download folder")
         if (!folder.exists() && !folder.mkdirs()) error("Could not create ${folder.path}")
-        val part = File(folder, "$name.part")
+        val part = File(folder, ".$name.part")
         part.delete()
-        return Pending(context, Uri.fromFile(target), name, part = part, target = target)
+        return Pending(Uri.fromFile(target), name, part = part, target = target)
     }
-
-    @Suppress("DEPRECATION")
-    private fun legacyFile(name: String) = File(
-        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), FOLDER),
-        name,
-    )
 
     /**
      * The volume a download is about to be written to.
@@ -530,13 +413,7 @@ internal fun nextAvailableName(name: String, taken: (String) -> Boolean): String
         return removed
     }
 
-    private fun freeSpacePath(context: Context): String =
-        if (AppSettings.exportDownloads.value) {
-            @Suppress("DEPRECATION")
-            Environment.getExternalStorageDirectory().path
-        } else {
-            context.filesDir.path
-        }
+    private fun freeSpacePath(context: Context): String = context.filesDir.path
 
     private fun privateFile(context: Context, name: String) =
         File(File(context.filesDir, "downloads"), name)

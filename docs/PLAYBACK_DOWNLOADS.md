@@ -16,6 +16,13 @@
   `SubsonicConfig.streamUrlForDownload`.
   - STANDARD=128 kbps, HIGH=320 kbps, LOSSLESS=raw.
   - `Downloader.probe` detects the container; `fetchDirect` downloads directly.
+- Downloads are stored only in the app-private persistent storage
+  (`filesDir/downloads`); the Music-folder export toggle has been removed.
+- Files are named from the track id plus extension (`<videoId>.<ext>`), not from the
+  title or artist. Display metadata stays in `SavedSongMetadata`.
+- Downloading stores the audio bytes as received: no separate cover download, metadata
+  rewriting, embedded lyrics or artwork sidecar is performed. Artwork is served through
+  the app's normal Coil image cache.
 - Downloaded songs are recorded in `Downloads.saved` / `Downloads.collections` and used
   for offline mode and local URI detection during playback.
 

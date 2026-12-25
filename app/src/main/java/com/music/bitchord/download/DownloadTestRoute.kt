@@ -42,7 +42,6 @@ internal object DownloadTestRoute {
             extension = extension,
             mimeType = mimeType,
             describe = "deterministic fixture, $total bytes",
-            taggable = false,
             write = { sink, onProgress ->
                 FileInputStream(source).use { input ->
                     val buffer = ByteArray(CHUNK_BYTES)

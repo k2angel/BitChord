@@ -70,8 +70,6 @@ internal object OfflineDash {
         url: String,
         headers: Map<String, String>,
         onProgress: (Long, Long) -> Unit,
-        lyrics: LyricsTag.Embeddable?,
-        artwork: MediaTagger.Artwork?,
     ): Uri = withContext(Dispatchers.IO) {
         // The same directory the HLS packages live in, and the same layout, so
         // that everything which reads one reads both. The name is historical
@@ -108,8 +106,6 @@ internal object OfflineDash {
             }
 
             File(root, "playlist.m3u8").writeText(playlist(plan))
-            lyrics?.let { File(root, "lyrics.lrc").writeText(it.enhanced ?: it.plain.orEmpty()) }
-            artwork?.let { File(root, "cover.${if (it.mime.contains("png")) "png" else "jpg"}").writeBytes(it.bytes) }
             Uri.fromFile(File(root, "playlist.m3u8"))
         } catch (e: Throwable) {
             root.deleteRecursively()

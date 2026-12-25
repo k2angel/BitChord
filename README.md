@@ -64,7 +64,11 @@ The app keeps BitChord's UI, player, local playback, downloads, Cast, lyrics, Di
 - Quality selection maps to OpenSubsonic streaming:
   - raw / lossless passthrough where supported;
   - transcoded bitrate limits for lower quality settings.
-- Existing local playback, downloaded files, Cast, equalizer, crossfade and other player features remain available.
+- Existing local playback, Cast, equalizer, crossfade and other player features remain available.
+- Downloads live in the app's private persistent storage only (no Music-folder export):
+  - files are named from the track id plus extension, not title/artist;
+  - audio bytes are stored as received, without rewriting tags, fetching a separate cover, or embedding lyrics/artwork;
+  - display metadata and artwork continue to come from the app's normal data and Coil image cache.
 - Manual scrobbles are submitted back to the server; played state/counts are updated locally.
 - Offline mode with three toggles:
   - manual offline;
