@@ -957,7 +957,10 @@ private fun ReleaseHeader(
     /** The Cached songs folder's: saves every track on it to Downloads. Null hides it. */
     onDownloadAll: (() -> Unit)? = null,
 ) {
-    val (credit, meta) = page.headerLines(songs.size, songs.playtime())
+    val (credit, meta) = page.headerLines(
+        songs.size,
+        if (page.type == BrowseType.ALBUM) songs.playtimeMinutes() else songs.playtime(),
+    )
     // Prefer the album artist(s) from the local catalogue metadata; only fall
     // back to the first track for pages that came without one.
     val headerArtists = page.albumArtists.ifEmpty {
@@ -2505,26 +2508,9 @@ private fun ArtistShelfGridPage(
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
     val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-        ?: parts.lastOrNull { RELEASE_YEAR_TOKEN.matches(it) }?.filter(Char::isDigit)
     val dateLabel = this.releaseDate?.takeIf { it.isNotBlank() } ?: year
-    val albumTypeLabel = releaseTypeLabel(albumType)
-    val localizedKindLabels = listOf(
-        albumTypeLabel,
-        stringResource(R.string.album),
-        stringResource(R.string.artist),
-        stringResource(R.string.playlist),
-    ).map { it.lowercase(Locale.ROOT) }.toSet()
-    val kind = parts.firstOrNull {
-        val lower = it.lowercase(Locale.ROOT)
-        lower in KIND_WORDS || lower in localizedKindLabels
-    }
-    val creditParts = parts.filterNot { part ->
-        val lower = part.lowercase(Locale.ROOT)
-        part == year || part == kind || lower in KIND_WORDS || lower in localizedKindLabels ||
-            RELEASE_YEAR_TOKEN.matches(part)
-    }
-    val credit = albumArtists.map { it.name }.filter { it.isNotBlank() }.joinToString(", ")
-        .ifBlank { creditParts.joinToString(", ") }
+    val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
+    val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
     // An artist grouped out of a device folder is a plain track list, not an
@@ -2536,6 +2522,7 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         else -> null
     }
     val meta = if (type == BrowseType.ALBUM) {
+        val albumTypeLabel = releaseTypeLabel(albumType)
         val displayYear = releaseDate?.take(4)?.takeIf { it.all(Char::isDigit) } ?: year
         listOfNotNull(
             albumTypeLabel,
@@ -2579,9 +2566,6 @@ private val KIND_WORDS = setOf(
     "album", "single", "ep", "playlist", "artist", "podcast", "episode", "song", "video",
 )
 
-/** A four-digit year, with the suffix YouTube Music adds in CJK locales. */
-private val RELEASE_YEAR_TOKEN = Regex("""^(19|20)\d{2}(年|년)?$""")
-
 @Composable
 private fun BrowseType.localizedLabel(): String? = when (this) {
         BrowseType.ALBUM -> stringResource(R.string.album)
@@ -2605,6 +2589,11 @@ private fun List<Song>.playtime(): String? {
     }
 }
 
+@Composable
+private fun List<Song>.playtimeMinutes(): String? {
+    val minutes = sumOf { it.durationMillis() } / 60_000
+    return minutes.takeIf { it > 0 }?.let { stringResource(R.string.minutes_short, it.toInt()) }
+}
 
 @Composable
 internal fun localizedShelfTitle(title: String): String = when (title) {

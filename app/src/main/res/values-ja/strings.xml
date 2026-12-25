@@ -1745,17 +1745,5 @@
     <string name="offline_when_wifi_disconnected_subtitle">Wi-Fiに接続していない時は自動でオフラインモードにする</string>
     <string name="offline_when_vpn_connected">VPN接続時にオフライン</string>
     <string name="offline_when_vpn_connected_subtitle">VPN接続中は自動でオフラインモードにする</string>
-    <string name="downloaded_albums">ダウンロード済みのアルバム</string>
-    <string name="all_tracks">すべての曲</string>
-    <string name="recently_added">最近追加</string>
-    <string name="recently_played">最近再生した曲</string>
-    <string name="random_albums">ランダムなアルバム</string>
-    <string name="random_songs">ランダムな曲</string>
-    <string name="random_picks">ランダムなピックアップ</string>
-    <string name="random_mix">ランダムミックス</string>
-    <string name="local_library">ローカルライブラリ</string>
-    <string name="favorites">お気に入り</string>
-    <string name="genre_mix">ジャンルのミックス</string>
-    <string name="genres">ジャンル</string>
     <string name="release_year">%1$d年</string>
 </resources>

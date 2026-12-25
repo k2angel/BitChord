@@ -80,8 +80,6 @@ import androidx.compose.material.icons.rounded.Upgrade
 import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.ui.haptics.Haptic
 import com.music.bitchord.ui.haptics.rememberHaptics
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -905,6 +903,7 @@ private fun BitChordApp(
     val detailActiveShelf = artistShelfRoute?.shelf
     /** The route on screen, or null when a release page or a tab is. */
     val route = visibleEntry?.route
+    LaunchedEffect(route) { librarySortMenuOpen = false }
     /**
      * The release page at the top of its stack, whether or not a route
      * covers it. Most things want [detail] — the one actually on screen.
@@ -3574,7 +3573,7 @@ private fun BitChordApp(
                                         val subtitle = if (id.startsWith("label:")) {
                                             context.getString(R.string.record_label)
                                         } else {
-                                            context.getString(R.string.artist)
+                                            "Artist"
                                         }
                                         viewModel.openDetail(id, name, subtitle, null, BrowseType.ARTIST)
                                     },
@@ -4086,10 +4085,8 @@ private fun BitChordApp(
                             AppRoute.Downloads -> stringResource(R.string.downloads)
                             AppRoute.Discord -> "Discord"
                             AppRoute.History -> stringResource(R.string.history)
-                            is AppRoute.LibraryShowAll ->
-                                com.music.bitchord.ui.screens.localizeShelfTitle(route.shelf.title)
-                            is AppRoute.ArtistShelf ->
-                                com.music.bitchord.ui.screens.localizeShelfTitle(route.shelf.title)
+                            is AppRoute.LibraryShowAll -> route.shelf.title
+                            is AppRoute.ArtistShelf -> com.music.bitchord.ui.screens.localizedShelfTitle(route.shelf.title)
                             AppRoute.Moods -> stringResource(R.string.find_your_mood)
                             AppRoute.AccountScrobbling -> stringResource(R.string.account_scrobbling)
                             AppRoute.SubsonicServer -> stringResource(R.string.account_scrobbling)
@@ -4106,8 +4103,7 @@ private fun BitChordApp(
                             AppRoute.EqualizerPresets -> stringResource(R.string.equalizer_preset)
                             AppRoute.Replay -> stringResource(R.string.replay)
                             null -> when {
-                                detail != null && detailActiveShelf != null ->
-                                    com.music.bitchord.ui.screens.localizeShelfTitle(detailActiveShelf?.title.orEmpty())
+                                detail != null && detailActiveShelf != null -> detailActiveShelf?.title.orEmpty()
                                 detail != null -> detail.title
                                 selectedMoodGenre != null -> selectedMoodGenre?.title.orEmpty()
                                 else -> tabs[selectedTab].let {
@@ -4273,41 +4269,12 @@ private fun BitChordApp(
                                 // the one thing a playlist or album card carries: a
                                 // title.
                                 if (route is AppRoute.LibraryShowAll) {
-                                    val albumShelf = route.shelf.isAlbumShelf()
-                                    val sortOptions = if (albumShelf) {
-                                        LibrarySort.entries
-                                    } else {
-                                        listOf(
-                                            LibrarySort.DEFAULT,
-                                            LibrarySort.TITLE_ASC,
-                                            LibrarySort.TITLE_DESC,
+                                    IconButton(onClick = { librarySortMenuOpen = true }) {
+                                        Icon(
+                                            Icons.Rounded.Sort,
+                                            contentDescription = stringResource(R.string.sort_library),
+                                            tint = MaterialTheme.colorScheme.onSurface,
                                         )
-                                    }
-                                    Box {
-                                        IconButton(onClick = { librarySortMenuOpen = true }) {
-                                            Icon(
-                                                Icons.Rounded.Sort,
-                                                contentDescription = stringResource(R.string.sort_library),
-                                                tint = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = librarySortMenuOpen,
-                                            onDismissRequest = { librarySortMenuOpen = false },
-                                        ) {
-                                            sortOptions.forEach { option ->
-                                                DropdownMenuItem(
-                                                    text = { Text(option.localizedLabel()) },
-                                                    trailingIcon = if (option == librarySort) {
-                                                        { Icon(Icons.Rounded.Check, contentDescription = null) }
-                                                    } else null,
-                                                    onClick = {
-                                                        AppSettings.setLibrarySort(option)
-                                                        librarySortMenuOpen = false
-                                                    },
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                                 // Sort, only on an album or playlist page or a device
@@ -5918,6 +5885,30 @@ private fun BitChordApp(
             )
         }
 
+        val librarySortRoute = route as? AppRoute.LibraryShowAll
+        if (librarySortMenuOpen && librarySortRoute != null) {
+            BackHandler { librarySortMenuOpen = false }
+            val sortOptions = if (librarySortRoute.shelf.isAlbumShelf()) {
+                LibrarySort.entries
+            } else {
+                listOf(
+                    LibrarySort.DEFAULT,
+                    LibrarySort.TITLE_ASC,
+                    LibrarySort.TITLE_DESC,
+                )
+            }
+            FrostedLibrarySortMenu(
+                hazeState = hazeState,
+                selected = librarySort,
+                options = sortOptions,
+                onSelect = { option ->
+                    AppSettings.setLibrarySort(option)
+                    librarySortMenuOpen = false
+                },
+                onDismiss = { librarySortMenuOpen = false },
+            )
+        }
+
         if (songSortMenuOpen) {
             BackHandler { songSortMenuOpen = false }
             FrostedSortMenu(
@@ -6501,6 +6492,26 @@ private fun FrostedSortMenu(
                     onClick = { onSelect(option) },
                 )
             }
+    }
+}
+
+/** The Library "Show all" grid's sort orders, on the same frosted panel as the release sort menu. */
+@Composable
+private fun FrostedLibrarySortMenu(
+    hazeState: HazeState,
+    selected: LibrarySort,
+    options: List<LibrarySort>,
+    onSelect: (LibrarySort) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    FrostedMenuPanel(hazeState = hazeState, onDismiss = onDismiss) {
+        options.forEach { option ->
+            FrostedMenuRow(
+                label = option.localizedLabel(),
+                checked = option == selected,
+                onClick = { onSelect(option) },
+            )
+        }
     }
 }
 

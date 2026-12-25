@@ -541,14 +541,7 @@ private fun HomeShelf.sortedForLibrary(
         compareBy<ShelfItem> { it.title.lowercase() }
     }
     val sorted = when (sort) {
-        LibrarySort.DEFAULT -> if (albumShelf) {
-            items.sortedWith(
-                compareByDescending<ShelfItem> { it.releaseDate.orEmpty() }
-                    .then(titleOrder(descending = false)),
-            )
-        } else {
-            return this
-        }
+        LibrarySort.DEFAULT -> return this
         LibrarySort.TITLE_ASC -> items.sortedWith(titleOrder(descending = false))
         LibrarySort.TITLE_DESC -> items.sortedWith(titleOrder(descending = true))
         LibrarySort.DATE_ADDED -> items.sortedWith(

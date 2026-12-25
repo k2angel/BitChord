@@ -223,22 +223,4 @@
     <string name="mixes_yours">あなたのミックス</string>
     <string name="mixes_none">まだミックスはありません。聴き続けると、YouTube Music があなた向けのミックスを作成します。</string>
     <string name="home_chip_empty">今はここに何もありません。</string>
-    <string name="shelf_downloaded_albums">ダウンロード済みのアルバム</string>
-    <string name="shelf_downloaded_songs">ダウンロード済みの曲</string>
-    <string name="shelf_recently_added">最近追加</string>
-    <string name="shelf_recently_played">最近再生した曲</string>
-    <string name="shelf_favorites">お気に入り</string>
-    <string name="shelf_random_albums">ランダムなアルバム</string>
-    <string name="shelf_random_songs">ランダムな曲</string>
-    <string name="shelf_random_picks">ランダムなピックアップ</string>
-    <string name="shelf_random_mix">ランダムミックス</string>
-    <string name="shelf_local_library">ローカルライブラリ</string>
-    <string name="shelf_genre_mix">ジャンルのミックス</string>
-    <string name="shelf_singles_eps">シングルと EP</string>
-    <string name="shelf_similar_artists">おすすめのアーティスト</string>
-    <string name="shelf_all_tracks">すべての曲</string>
-    <string name="shelf_songs">曲</string>
-    <string name="shelf_tracks">曲</string>
-    <string name="shelf_genres">ジャンル</string>
-    <string name="shelf_discover">見つける</string>
 </resources>
