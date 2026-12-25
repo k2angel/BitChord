@@ -152,8 +152,7 @@ class SubsonicBackendImpl(
     private fun albumReleaseOrder(albums: List<SubAlbumRow>): List<SubAlbumRow> =
         albums.sortedWith(
             compareByDescending<SubAlbumRow> { it.releaseSortKey() }
-                .thenByDescending { it.year }
-                .thenBy { it.name.lowercase(Locale.ROOT) },
+                .thenByDescending { it.name.lowercase(Locale.ROOT) },
         )
 
     private fun SubAlbumRow.releaseSortKey(): String =
@@ -325,7 +324,7 @@ class SubsonicBackendImpl(
         generation: Long,
         where: String? = null,
         args: Array<String> = emptyArray(),
-        order: String = "name COLLATE NOCASE, artist COLLATE NOCASE",
+        order: String = "COALESCE(NULLIF(releaseDate,''), printf('%04d', COALESCE(year,0))) DESC, name COLLATE NOCASE DESC, artist COLLATE NOCASE",
         limit: Int = -1,
         offset: Int = 0,
     ): List<SubAlbumRow> {
@@ -513,16 +512,11 @@ class SubsonicBackendImpl(
     private fun SQLiteDatabase.downloadedShelves(gen: Long, genre: String? = null): List<HomeShelf> {
         val savedSongs = savedSongIds()
         val savedAlbums = savedAlbumIds()
-        val albums = queryAlbums(gen)
-            .asSequence()
-            .filter { it.id in savedAlbums }
-            .filter { genre == null || it.genre.equals(genre, ignoreCase = true) }
-            .sortedWith(
-                compareByDescending<SubAlbumRow> { it.releaseDate.orEmpty() }
-                    .thenByDescending { it.year }
-                    .thenBy { it.name.lowercase() },
-            )
-            .toList()
+        val albums = albumReleaseOrder(
+            queryAlbums(gen).filter { album ->
+                album.id in savedAlbums && (genre == null || album.genre.equals(genre, ignoreCase = true))
+            },
+        )
         val songs = querySongsByIds(
             gen,
             savedSongs,
@@ -615,7 +609,7 @@ class SubsonicBackendImpl(
             buildList {
                 val recentAlbums = db.queryAlbums(
                     gen,
-                    order = "COALESCE(NULLIF(created,''),'') DESC, name COLLATE NOCASE",
+                    order = "COALESCE(NULLIF(created,''),'') DESC, name COLLATE NOCASE DESC",
                     limit = 12,
                 )
                 if (recentAlbums.isNotEmpty()) {
@@ -815,7 +809,7 @@ class SubsonicBackendImpl(
                 browseId == "subsonic:recent" -> listOfNotNull(
                     db.queryAlbums(
                         gen,
-                        order = "COALESCE(NULLIF(created,''),'') DESC, name COLLATE NOCASE",
+                        order = "COALESCE(NULLIF(created,''),'') DESC, name COLLATE NOCASE DESC",
                         limit = 20,
                     ).takeIf { it.isNotEmpty() }
                         ?.let { HomeShelf("Recently added", it.map({ it.toItem() })) },
@@ -829,7 +823,6 @@ class SubsonicBackendImpl(
                         gen,
                         where = "genre=?",
                         args = arrayOf(genre),
-                        order = "name COLLATE NOCASE",
                         limit = 20,
                     )
                     val artistsSql = """SELECT DISTINCT ar.* FROM artists ar
@@ -1219,7 +1212,7 @@ class SubsonicBackendImpl(
                 val liked = songs.filter { it.starred }
                 LikeState.seedLiked(liked.mapTo(HashSet()) { it.id })
                 val albumStats = db.albumStats(gen)
-                val albums = db.queryAlbums(gen).filter { it.id in savedAlbumIds() }
+                val albums = albumReleaseOrder(db.queryAlbums(gen).filter { it.id in savedAlbumIds() })
                 val shelves = buildList {
                     if (albums.isNotEmpty()) {
                         add(
@@ -1273,7 +1266,7 @@ class SubsonicBackendImpl(
                     playlistRows.map { it.toItem() },
             )
             val albumStats = db.albumStats(gen)
-            val albums = db.queryAlbums(gen)
+            val albums = albumReleaseOrder(db.queryAlbums(gen))
             val artists = db.queryArtists(gen)
             val genres = db.queryGenres(gen)
             val songCount = allSongCount(db, gen)
