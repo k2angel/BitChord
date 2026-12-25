@@ -2504,25 +2504,9 @@ private fun ArtistShelfGridPage(
 @Composable
 private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): Pair<String, String> {
     val parts = subtitle.split("•", "·").map { it.trim() }.filter { it.isNotEmpty() }
-    val subtitleYear = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
-        ?: parts.lastOrNull { RELEASE_YEAR_TOKEN.matches(it) }?.filter(Char::isDigit)
+    val year = parts.lastOrNull { it.length == 4 && it.all(Char::isDigit) }
     val kind = parts.firstOrNull { it.lowercase(Locale.ROOT) in KIND_WORDS }
-    val knownTypes = setOf(
-        stringResource(R.string.release_type_album),
-        stringResource(R.string.release_type_single),
-        stringResource(R.string.release_type_ep),
-        stringResource(R.string.release_type_compilation),
-        stringResource(R.string.release_type_soundtrack),
-        stringResource(R.string.release_type_live),
-        stringResource(R.string.release_type_remix),
-        stringResource(R.string.release_type_mixtape),
-        stringResource(R.string.release_type_dj_mix),
-        stringResource(R.string.release_type_other),
-    ).map { it.lowercase(Locale.ROOT) }.toSet()
-    val credit = parts.filterNot { part ->
-        val lower = part.lowercase(Locale.ROOT)
-        lower in KIND_WORDS || lower in knownTypes || RELEASE_YEAR_TOKEN.matches(part)
-    }.joinToString(", ")
+    val credit = parts.filter { it != year && it != kind }.joinToString(", ")
     // Title case, "Playlist · 2022 · 10 Tracks · 38 min" — except the
     // playtime, whose "min" and "1h 25m" are units, not words.
     // An artist grouped out of a device folder is a plain track list, not an
@@ -2533,27 +2517,14 @@ private fun DetailPage.headerLines(trackCount: Int, playtime: String? = null): P
         LocalGroups.isDirectory(browseId) -> stringResource(R.string.folder)
         else -> null
     }
-    val meta = if (type == BrowseType.ALBUM) {
-        val displayYear = releaseDate?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
-            ?: subtitleYear
-        listOfNotNull(
-            releaseTypeLabel(albumType ?: kind),
-            displayYear,
-            trackCount.takeIf { it > 0 }?.let {
-                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
-            },
-            playtime,
-        ).joinToString(" · ")
-    } else {
-        listOfNotNull(
-            (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
-            subtitleYear,
-            trackCount.takeIf { it > 0 }?.let {
-                pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
-            },
-            playtime,
-        ).joinToString(" · ")
-    }
+    val meta = listOfNotNull(
+        (kind ?: localKind ?: type.localizedLabel())?.capitalizeWords(),
+        year,
+        trackCount.takeIf { it > 0 }?.let {
+            pluralStringResource(R.plurals.track_count_plural, it, it).capitalizeWords()
+        },
+        playtime,
+    ).joinToString(" · ")
     return credit to meta
 }
 
@@ -2578,8 +2549,6 @@ private val KIND_WORDS = setOf(
     "album", "single", "ep", "playlist", "artist", "podcast", "episode", "song", "video",
 )
 
-/** A four-digit year, with the suffix YouTube Music adds in CJK locales. */
-private val RELEASE_YEAR_TOKEN = Regex("""^(19|20)\d{2}(年|년)?$""")
 
 @Composable
 private fun BrowseType.localizedLabel(): String? = when (this) {

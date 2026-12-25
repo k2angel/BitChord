@@ -77,11 +77,11 @@ fills the fields those screens use:
   (`2026年`) for albums and `Single/EP • year` for singles/EPs. Search/browse
   rows use `Release type • artist • year`, with Japanese section title
   `シングルと EP`. Previously unlocalized backend labels stay as they were.
-- The album detail screen shows the standard credit and metadata lines
-  (`artist`, localized release type, year, track count, hours+minutes
-  playtime). The backend supplies `artist • localized type • localized year`,
-  and the detail header localizes the type and falls back to the album's stored
-  release date for the year. The album Overview section remains.
+- The album detail screen uses BitChord's upstream `headerLines` unchanged.
+  The backend supplies `artist • localized type • localized year`, so as on
+  upstream the credit line includes the artist, localized release type and
+  year, while the metadata line shows release type, track count and
+  hours+minutes playtime. The album Overview section remains.
 
 - Artists without top tracks still resolve through their albums; label pages
   use all tracks from the label's albums for the same Play/Shuffle list while
