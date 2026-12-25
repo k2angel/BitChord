@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -27,6 +28,7 @@ import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.subsonic.SubsonicConfig
 import com.music.bitchord.subsonic.SubsonicSync
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -44,6 +46,14 @@ fun AccountAndScrobblingScreen(
     val discordToken by AppSettings.discordToken.collectAsStateWithLifecycle()
     val discordUsername by AppSettings.discordUsername.collectAsStateWithLifecycle()
     val discordRpcEnabled by AppSettings.discordRpcEnabled.collectAsStateWithLifecycle()
+    // Seconds are part of the sync age now, so the row ticks while it is open.
+    val now by produceState(System.currentTimeMillis(), progress.lastSuccessAt) {
+        if (progress.lastSuccessAt <= 0L) return@produceState
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -72,9 +82,25 @@ fun AccountAndScrobblingScreen(
                         .filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Syncing…" }
                     progress.error != null -> "Last sync failed: ${progress.error}"
                     progress.lastSuccessAt > 0L -> {
-                        val minutes = ((System.currentTimeMillis() - progress.lastSuccessAt) / 60_000L)
-                            .coerceAtLeast(0L).toInt()
-                        stringResource(R.string.sync_minutes_ago, minutes)
+                        val elapsed = (now - progress.lastSuccessAt).coerceAtLeast(0L)
+                        when {
+                            elapsed < 60_000L -> stringResource(
+                                R.string.sync_seconds_ago,
+                                (elapsed / 1_000L).toInt(),
+                            )
+                            elapsed < 3_600_000L -> stringResource(
+                                R.string.sync_minutes_ago,
+                                (elapsed / 60_000L).toInt(),
+                            )
+                            else -> {
+                                val totalMinutes = elapsed / 60_000L
+                                stringResource(
+                                    R.string.sync_hours_minutes_ago,
+                                    (totalMinutes / 60L).toInt(),
+                                    (totalMinutes % 60L).toInt(),
+                                )
+                            }
+                        }
                     }
                     else -> "No library snapshot yet"
                 },

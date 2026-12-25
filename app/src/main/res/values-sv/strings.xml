@@ -1624,12 +1624,15 @@
     <string name="album_type">Album type</string>
     <string name="play_count">Play count</string>
     <string name="singles_eps">Singles &amp; EPs</string>
+    <string name="similar_artists">Similar artists</string>
     <string name="song_info_genre">Genre</string>
     <string name="song_info_track">Track</string>
     <string name="song_info_duration">Duration</string>
     <string name="song_info_format">Format</string>
     <string name="song_info_musicbrainz">MusicBrainz ID</string>
     <string name="sync_minutes_ago">Synced %1$d min ago</string>
+    <string name="sync_seconds_ago">Synced %1$d sec ago</string>
+    <string name="sync_hours_minutes_ago">Synced %1$d h %2$d min ago</string>
     <string name="offline_mode">Offline mode</string>
     <string name="offline_mode_subtitle">Show only downloaded albums and songs</string>
     <string name="offline_when_wifi_disconnected">Offline when Wi-Fi is disconnected</string>
