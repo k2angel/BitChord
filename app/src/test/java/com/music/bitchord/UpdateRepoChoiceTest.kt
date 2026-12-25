@@ -7,8 +7,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The update checker asks the new repo and the old one, and takes the newest release either has. */
+/** The update checker asks its configured repos and takes the newest release any of them has. */
 class UpdateRepoChoiceTest {
+
+    @Test
+    fun `update checks target only this fork`() {
+        assertEquals(listOf("k2angel/BitChord"), AppUpdateChecker.RELEASE_REPOS)
+    }
 
     private fun candidate(version: String, repo: String) = AppUpdateChecker.Candidate(
         release = buildJsonObject { put("html_url", JsonPrimitive("https://github.com/$repo/releases/tag/v$version")) },

@@ -6,6 +6,14 @@ A personal fork of [BitChord](https://github.com/TeamBitChord/BitChord) that tur
   <img src="Logo.png" alt="BitChord app icon" width="160" />
 </p>
 
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.k2angel.bitchord%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fk2angel%2FBitChord%22%2C%22author%22%3A%22k2angel%22%2C%22name%22%3A%22BitChord%22%7D">
+    <img src="Obtainium.png" alt="Get it on Obtainium" height="56" />
+  </a>
+</p>
+
+The Obtainium button adds this repository (`k2angel/BitChord`) as an app source. APKs are published on the [Releases](https://github.com/k2angel/BitChord/releases) page, which is also where this fork checks for in-app updates.
+
 ## Important notice
 
 - **Personal fork.** This repository is my private/personal fork of BitChord. It is not an official upstream BitChord release, and I do not provide general support or guarantees for other people's servers or devices.
