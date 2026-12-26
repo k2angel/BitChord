@@ -175,6 +175,11 @@ android {
     buildTypes {
         debug {
             if (betaSuffix.isNotEmpty()) versionNameSuffix = "-$betaSuffix"
+            // When the release key is configured, sign debug APKs with it too.
+            // CI dev APKs then keep a stable signature across builds and match
+            // the release signing identity; without a keystore the normal
+            // Android debug key remains in place.
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         release {
             // Carried here too — see [betaSuffix]. A sideloaded beta is a
