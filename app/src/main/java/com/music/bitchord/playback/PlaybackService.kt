@@ -3597,30 +3597,20 @@ class PlaybackService : MediaLibraryService() {
         before: QueueUndoFingerprint,
         identities: List<QueueEntryIdentity>,
         window: QueueWindow?,
-    ): List<Int> {
-        val candidates = HashMap<Pair<String, String?>, MutableList<Int>>()
-        before.items.forEachIndexed { index, item ->
-            candidates.getOrPut(item.mediaId to item.queueEntryId) { mutableListOf() } += index
-        }
-        val requested = HashSet<QueueEntryIdentity>()
-        val indices = mutableListOf<Int>()
-        identities.forEach { identity ->
-            if (!requested.add(identity)) return@forEach
-            // Keyed by both ids, so the row found is that entry's occurrence.
-            val index = candidates[identity.mediaId to identity.queueEntryId]
-                ?.getOrNull(identity.occurrence) ?: return@forEach
-            val item = before.items[index]
-            if (index > before.currentIndex && item.queueTier == QueueTier.CONTEXT) {
-                val canonicalIndex = item.canonicalIndex
-                val cycleId = item.contextCycleId
-                if (window == null || canonicalIndex == null || cycleId == null ||
-                    !window.exclude(QueueWindowEntry(canonicalIndex, cycleId))
-                ) return@forEach
-            }
-            indices += index
-        }
-        return indices.sorted()
-    }
+    ): List<Int> = resolveQueueSelectionIndices(
+        entries = before.items.map { item ->
+            QueueSelectionEntry(
+                mediaId = item.mediaId,
+                queueEntryId = item.queueEntryId,
+                queueTier = item.queueTier,
+                canonicalIndex = item.canonicalIndex,
+                contextCycleId = item.contextCycleId,
+            )
+        },
+        currentIndex = before.currentIndex,
+        identities = identities,
+        window = window,
+    )
 
     private fun sameQueueUndoRoute(
         before: QueueUndoFingerprint,
