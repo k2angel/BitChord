@@ -331,7 +331,7 @@ class DownloadSessionTest {
             )
         }
         assertEquals(
-            listOf("VLMorning", "VLZephyr", "Vlanthems"),
+            listOf("VLMorning", "VLZephyr", "VLanthems"),
             Downloads.savedReleases(onDiskMap("Zephyr", "anthems", "Morning")).map { it.id },
         )
     }
