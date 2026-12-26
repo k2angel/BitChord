@@ -3147,12 +3147,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         type: BrowseType = BrowseType.OTHER,
     ) {
         // A fast double tap used to push two identical loading pages and launch
-        // two identical browse requests. Besides wasting the connection, both
-        // completions then raced to update every matching browse id in the
-        // stack. The page is pushed synchronously, so this closes that window
-        // without suppressing a deliberate revisit after the first page loads.
+        // two identical browse requests. More importantly, opening the album a
+        // track is already on (track menu / player -> Open album) must not push
+        // a second copy of the same page over the current one: Back would then
+        // land on the same album again. An error page may still be retried.
         if (_detailStack.value.lastOrNull()?.let {
-                it.browseId == browseId && it.songs is UiState.Loading
+                it.browseId == browseId && it.songs !is UiState.Error
             } == true
         ) return
         if (browseId.startsWith(SPOTIFY_PAGE_PREFIX)) {
@@ -3287,7 +3287,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 } else if (subtitle.isBlank()) {
                                     credit = header.subtitle
                                 }
-                                if (thumbnailUrl == null) artwork = header.thumbnailUrl
+                                // The album/playlist header's artwork is the
+                                // release cover. A caller's thumbnail (often
+                                // the playing track's own cover) is only a
+                                // fallback for pages whose header has none.
+                                header.thumbnailUrl?.takeIf { it.isNotBlank() }?.let { artwork = it }
                             }
                             description = page.description
                             releaseDate = page.releaseDate
@@ -3300,9 +3304,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 UiState.Error(text(R.string.no_tracks_here))
                             } else {
                                 more = page.continuation
-                                suggested = page.suggested.withArtwork(thumbnailUrl ?: artwork)
+                                suggested = page.suggested.withArtwork(artwork ?: thumbnailUrl)
                                 library = page.library
-                                UiState.Success(page.songs.withArtwork(thumbnailUrl ?: artwork))
+                                UiState.Success(page.songs.withArtwork(artwork ?: thumbnailUrl))
                             }
                         },
                         onFailure = { UiState.Error(it.friendly()) },
@@ -3342,7 +3346,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Only once the first page is on screen: [fillIn] appends to it,
             // and has nothing to append to before this.
-            more?.let { fillIn(browseId, it, thumbnailUrl ?: artwork) }
+            more?.let { fillIn(browseId, it, artwork ?: thumbnailUrl) }
 
             // A playlist the user can add to gets suggestions even where
             // YouTube offered none. YouTube's own arrive after the last page

@@ -2948,14 +2948,15 @@ private fun BitChordApp(
                 if (!AppSettings.reduceDynamicBlur.value && !playerLiveCanvas) playerBackdrop.capture()
             },
             // Pushed over whatever page is under the player, so back from it
-            // returns there.
+            // returns there. Do not pass the track's cover: the album page loads
+            // its own album artwork (the track cover is not the release cover).
             onOpenAlbum = { id ->
                 dismissPlayer()
                 viewModel.openDetail(
                     id,
                     song.albumName ?: song.title,
                     song.artist,
-                    song.thumbnailUrl,
+                    null,
                     BrowseType.ALBUM,
                 )
             },
@@ -4659,13 +4660,11 @@ private fun BitChordApp(
             }
             // Navigating has to take the player down with the sheet, or the
             // page it opens lands behind a still-covering player.
-            // The track's cover stands in for an album's, but never for an
-            // artist's picture — that page loads its own.
+            // No track artwork: the opened album/artist page loads its own.
             val openPage: (String, String, String, BrowseType) -> Unit = { id, title, sub, type ->
                 songActions = null
                 dismissPlayer()
-                val art = song.thumbnailUrl.takeUnless { type == BrowseType.ARTIST }
-                viewModel.openDetail(id, title, sub, art, type)
+                viewModel.openDetail(id, title, sub, null, type)
             }
             // Video vs audio, moved here from the player's own controls: it is
             // the same kind of choice as Revert to original / Upgrade
@@ -5184,7 +5183,7 @@ private fun BitChordApp(
                             song.albumId?.let { id ->
                                 songActions = null
                                 dismissPlayer()
-                                viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                                viewModel.openDetail(id, song.albumName ?: song.title, song.artist, null, BrowseType.ALBUM)
                             }
                         },
                     ) { song ->
@@ -5266,7 +5265,7 @@ private fun BitChordApp(
                     song.albumId?.let { id ->
                         songActions = null
                         dismissPlayer()
-                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, song.thumbnailUrl, BrowseType.ALBUM)
+                        viewModel.openDetail(id, song.albumName ?: song.title, song.artist, null, BrowseType.ALBUM)
                     }
                 },
             ) { song ->

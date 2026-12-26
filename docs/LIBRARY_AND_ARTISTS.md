@@ -43,6 +43,11 @@ Rows that predate v5 or have no array fall back to the single `artist` /
   the downloaded tracks' saved metadata (album/artist/cover); local imported
   playlists resolve from `LocalPlaylistStore`. The Library On Device shelf and
   Downloads folder both use this resolved metadata.
+- Opening an album from a track menu or player never carries the track's own
+  artwork onto the album page: the release header artwork wins, with the
+  caller's image only as a fallback when the header has none. Opening the
+  release already shown on top also does not push a second copy of the page,
+  so Back leaves the album instead of landing on the same album again.
 - Downloaded albums and synced playlists keep their normal release id and open
   the common album/playlist page from On Device and the Downloads folder, so
   album Overview metadata, library state, artist links, downloaded badges and
