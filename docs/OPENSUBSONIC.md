@@ -71,6 +71,14 @@ Music / Innertube is not used as a catalog.
     as the player's personal-phone label (`This phone` is shown).
   - `SubsonicBackend.isConfigured` is always true (returns empty data with generation=0
     when unconfigured, preventing fallback to YouTube).
+  - `downloadedCollectionInfo(ids)` resolves saved download record ids against
+    the local snapshot: albums reuse `releaseListSubtitle()` for cards and
+    `detailHeaderSubtitle()` for pages; playlists use their snapshot row and
+    playlist entries; `VLLM` resolves as Liked Music.
+  - Download records store only `id` and `videoIds`. `MainViewModel` refreshes
+    the resolved metadata map on collection/saved/local-playlist changes and
+    after a successful sync; missing snapshot entries fall back to downloaded
+    track metadata in the app layer.
   - Playlist `setVideoId` uses a `position:songId` token. On delete it compares against
     the latest server entries and converts to LMS `updatePlaylist(songIndexToRemove)`.
     Reordering is delete-all + re-add.

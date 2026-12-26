@@ -504,6 +504,24 @@ data class ShelfItem(
 )
 
 /**
+ * Display metadata for a release downloaded whole, resolved from the local
+ * catalogue snapshot (or from downloaded tracks when the snapshot no longer
+ * has it). Only the collection id and its track ids are stored on disk; this is
+ * rebuilt whenever the Library's On Device shelf or the Downloads folder needs
+ * a title, subtitle or cover.
+ */
+data class DownloadedCollectionInfo(
+    val id: String,
+    val title: String,
+    /** Standard card/list subtitle: "Release type • Artist" or a playlist's count/owner. */
+    val subtitle: String,
+    /** Detail-page header subtitle: "Artist • Release type • Year" or a playlist's owner. */
+    val headerSubtitle: String,
+    val thumbnailUrl: String?,
+    val playlist: Boolean,
+)
+
+/**
  * A "Mixed for you" card and its English title, which is what says what kind
  * of mix it is whatever language [item] is shown in — see
  * [com.music.bitchord.data.YtMusicRepository.mixedForYouKeyed].

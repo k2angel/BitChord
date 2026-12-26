@@ -24,7 +24,10 @@
   rewriting, embedded lyrics or artwork sidecar is performed. Artwork is served through
   the app's normal Coil image cache.
 - Downloaded songs are recorded in `Downloads.saved` / `Downloads.collections` and used
-  for offline mode and local URI detection during playback.
+  for offline mode and local URI detection during playback. `SavedCollection` stores
+  only the release `id` and its `videoIds`; titles, subtitles, covers and album/playlist
+  kinds are resolved from the local OpenSubsonic snapshot when displayed, with saved
+  track metadata as the fallback.
 
 ## Cast
 - `PlaybackService.resolveForCast` obtains the Subsonic URL through the resolver.

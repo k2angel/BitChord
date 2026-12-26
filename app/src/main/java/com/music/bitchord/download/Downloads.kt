@@ -16,6 +16,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.music.bitchord.data.innertube.StreamResolver
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
@@ -611,14 +612,6 @@ object Downloads {
             val existing = current[target.id]
             val record = SavedCollection(
                 id = target.id,
-                title = target.title,
-                subtitle = target.subtitle,
-                // Once the remote cover has been cached, do not replace it with
-                // the YouTube URL when the same collection is downloaded again.
-                thumbnailUrl = existing?.thumbnailUrl?.takeIf(::isLocalArtwork)
-                    ?: target.thumbnailUrl
-                    ?: existing?.thumbnailUrl,
-                playlist = target.playlist,
                 // A release fetched in pages can be downloaded twice from two
                 // different depths of the same page, so the two asks are merged
                 // rather than the second replacing the first — but the new order
@@ -629,17 +622,12 @@ object Downloads {
         }
     }
 
-    /** Replace a collection's remote artwork URL with its durable local copy. */
-    fun rememberCollectionArtwork(id: String, thumbnailUrl: String) {
-        recordCollections { current ->
-            val existing = current[id] ?: return@recordCollections current
-            if (existing.thumbnailUrl == thumbnailUrl) current
-            else current + (id to existing.copy(thumbnailUrl = thumbnailUrl))
-        }
+    /** Metadata of the saved tracks that belong to [id], for fallback display. */
+    internal fun collectionMetadata(id: String): List<SavedSongMetadata> {
+        val record = _collections.value[id] ?: return emptyList()
+        val metadata = _savedMetadata.value
+        return record.videoIds.mapNotNull { metadata[it] }
     }
-
-    private fun isLocalArtwork(url: String): Boolean =
-        url.startsWith("file:") || url.startsWith("content:")
 
     /** Drop a release from the record without touching the files under it. */
     fun forgetCollection(id: String) {
@@ -715,8 +703,9 @@ object Downloads {
         browseId.removePrefix(PLAYLIST_PREFIX).takeIf { it != browseId && it.isNotEmpty() && !it.startsWith("sp_local_") }
 
     /**
-     * The playlists and albums downloaded whole, in name order, without their
-     * tracks.
+     * The playlists and albums downloaded whole, without their tracks. The
+     * Library page resolves their titles with the snapshot and sorts the shelf
+     * alphabetically; this list itself is id-ordered for stability.
      *
      * What the Library page's On Device shelf draws a card from. Unlike
      * [collectionsAmong] there is no track list here to prune against — that
@@ -737,7 +726,7 @@ object Downloads {
         if (_collections.value.isEmpty()) return emptyList()
         return _collections.value.values
             .filter { record -> record.videoIds.any { it in onDisk } }
-            .sortedBy { it.title.lowercase(Locale.ROOT) }
+            .sortedBy { it.id }
     }
 
     /**
@@ -756,7 +745,10 @@ object Downloads {
      * way down (see [remember]) and the page keeps whichever of the pair it
      * listed first, which is not necessarily the id the release named.
      */
-    fun collectionsAmong(songs: List<Song>): List<DownloadedCollection> {
+    fun collectionsAmong(
+        songs: List<Song>,
+        info: Map<String, DownloadedCollectionInfo> = emptyMap(),
+    ): List<DownloadedCollection> {
         if (songs.isEmpty() || _collections.value.isEmpty()) return emptyList()
         val byId = songs.associateBy { it.videoId }
         val byUri = songs.mapNotNull { song -> song.localUri?.let { it to song } }.toMap()
@@ -769,12 +761,37 @@ object Downloads {
                 if (tracks.isEmpty()) {
                     null
                 } else {
+                    val resolved = info[record.id] ?: run {
+                        // The snapshot may briefly be missing a collection (or
+                        // have been synced before it was downloaded). Keep the
+                        // folder usable from the tracks' own persisted metadata.
+                        val playlist = record.id.startsWith("VL") ||
+                            record.id.startsWith("PL") ||
+                            record.id.startsWith("pl-") ||
+                            record.id.startsWith("local:playlist:")
+                        val first = tracks.firstOrNull()
+                        val artist = first?.artist.orEmpty()
+                        DownloadedCollectionInfo(
+                            id = record.id,
+                            title = if (playlist) {
+                                first?.albumName?.takeIf { it.isNotBlank() } ?: record.id
+                            } else {
+                                tracks.firstNotNullOfOrNull { it.albumName?.takeIf(String::isNotBlank) }
+                                    ?: first?.title
+                                    ?: record.id
+                            },
+                            subtitle = artist,
+                            headerSubtitle = artist,
+                            thumbnailUrl = tracks.firstNotNullOfOrNull { it.thumbnailUrl },
+                            playlist = playlist,
+                        )
+                    }
                     DownloadedCollection(
                         id = record.id,
-                        title = record.title,
-                        subtitle = record.subtitle,
-                        thumbnailUrl = record.thumbnailUrl ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl },
-                        playlist = record.playlist,
+                        title = resolved.title,
+                        subtitle = resolved.subtitle,
+                        thumbnailUrl = resolved.thumbnailUrl ?: tracks.firstNotNullOfOrNull { it.thumbnailUrl },
+                        playlist = resolved.playlist,
                         songs = tracks,
                     )
                 }
@@ -1052,12 +1069,10 @@ object Downloads {
         Unit
     }
 
-    /** Artwork sidecars the track and collection records still name. */
+    /** Artwork sidecars the track records still name. */
     internal fun referencedArtworkNames(
         metadata: Map<String, SavedSongMetadata> = _savedMetadata.value,
-        collections: Map<String, SavedCollection> = _collections.value,
-    ): Set<String> = (metadata.values.mapNotNull { it.thumbnailUrl } +
-        collections.values.mapNotNull { it.thumbnailUrl })
+    ): Set<String> = metadata.values.mapNotNull { it.thumbnailUrl }
         .asSequence()
         .filter { it.startsWith("file:") }
         .map { it.substringAfterLast('/') }
@@ -1941,29 +1956,23 @@ data class DownloadTarget(
      * same album downloaded twice is one entry rather than two.
      */
     val id: String,
-    val title: String,
-    val subtitle: String = "",
+    val title: String = "",
     val thumbnailUrl: String? = null,
-    /** Playlists and albums are grouped alike but not billed alike. */
-    val playlist: Boolean = false,
 )
 
 /**
  * A release the record says was downloaded whole, as it is written down.
  *
- * Only the tracks' ids, not the tracks: a [Song] is a wide row full of things
- * that go stale — like state, autoplay provenance, a resolved local path — and
- * a second copy of one per release is a second copy to keep in step. The songs
- * are looked up out of what the Downloads page already read off disk instead;
- * see [Downloads.collectionsAmong].
+ * Only the id and the tracks' ids are stored. Display metadata (title,
+ * subtitle, cover, playlist flag) is resolved from the local catalogue snapshot
+ * through `YtMusicRepository.downloadedCollectionInfo` — or from downloaded
+ * track metadata when the snapshot no longer has it. The songs themselves are
+ * looked up out of what the Downloads page already read off disk; see
+ * [Downloads.collectionsAmong].
  */
 @kotlinx.serialization.Serializable
 data class SavedCollection(
     val id: String,
-    val title: String,
-    val subtitle: String = "",
-    val thumbnailUrl: String? = null,
-    val playlist: Boolean = false,
     /** In the order the page listed them, which is the order to play them in. */
     val videoIds: List<String> = emptyList(),
 )

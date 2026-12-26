@@ -10,6 +10,7 @@ import com.music.bitchord.data.model.normalizedArtistName
 import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.KeyedMix
@@ -845,6 +846,17 @@ object YtMusicRepository {
      * first response. The rest arrives behind a page that is by then already
      * being read — see [moreSongs].
      */
+    /**
+     * Resolve saved download records against the local catalogue snapshot.
+     * Only the record ids and track ids are persisted, so display metadata is
+     * rebuilt here for the On Device shelf and the Downloads folder.
+     */
+    suspend fun downloadedCollectionInfo(ids: List<String>): Result<Map<String, DownloadedCollectionInfo>> {
+        if (ids.isEmpty()) return Result.success(emptyMap())
+        subsonic()?.let { return it.downloadedCollectionInfo(ids) }
+        return Result.success(emptyMap())
+    }
+
     suspend fun browseSongs(browseId: String): Result<SongPage> {
         subsonic()?.let { return it.browseSongs(browseId) }
         return call("browse:$browseId") {

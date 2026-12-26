@@ -235,7 +235,10 @@ object PlaylistSync {
                         break
                     }
                     val record = Downloads.collections.value[id] ?: continue
-                    val browseId = syncableBrowseId(record) ?: continue
+                    val info = YtMusicRepository.downloadedCollectionInfo(listOf(record.id))
+                        .getOrNull()?.get(record.id)
+                    val playlist = info?.playlist ?: (record.id == YtMusicRepository.LIKED_MUSIC)
+                    val browseId = syncableBrowseId(record, playlist) ?: continue
                     // Its own pass below while that setting is on.
                     if (browseId == YtMusicRepository.LIKED_MUSIC && AppSettings.downloadLikedSongs.value) continue
                     val listing = readWholePlaylist(
@@ -273,19 +276,19 @@ object PlaylistSync {
         val listing = if (newestOnly && existing != null) {
             val page = YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()
                 ?: return false
-            Listing(page.songs.distinctBy { it.videoId }, complete = true, cover = page.header?.thumbnailUrl)
+            Listing(
+                page.songs.distinctBy { it.videoId },
+                complete = true,
+                cover = page.header?.thumbnailUrl,
+                title = page.header?.title,
+            )
         } else {
             readWholePlaylist(
                 first = { YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC) },
                 more = { YtMusicRepository.moreSongs(it) },
             )
         }
-        val record = existing ?: SavedCollection(
-            id = YtMusicRepository.LIKED_MUSIC,
-            title = context.getString(R.string.auto_liked),
-            thumbnailUrl = listing.cover,
-            playlist = true,
-        )
+        val record = existing ?: SavedCollection(id = YtMusicRepository.LIKED_MUSIC)
         update(
             context,
             record,
@@ -313,6 +316,12 @@ object PlaylistSync {
         create: Boolean = false,
         announce: Boolean = true,
     ) {
+        val title = if (record.id == YtMusicRepository.LIKED_MUSIC) {
+            context.getString(R.string.auto_liked)
+        } else {
+            listing.title?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.downloaded_playlist)
+        }
         val fresh = newTracks(listing.songs, record)
         val notification = record.id.hashCode()
         if (fresh.isEmpty()) {
@@ -320,35 +329,29 @@ object PlaylistSync {
             return
         }
         if (fresh.size > ASK_ABOVE && !approved) {
-            post(context, notification, askNotification(context, notification, record.title, fresh.size))
+            post(context, notification, askNotification(context, notification, title, fresh.size))
             return
         }
         // Already on the device for some other reason: joins the playlist
         // without being fetched again.
         val saved = Downloads.saved.value
         val (onDevice, missing) = fresh.partition { it.videoId in saved }
-        val cover = listing.cover ?: record.thumbnailUrl?.takeIf { it.startsWith("http") }
+        val cover = listing.cover
         val fetch = missing.map { song ->
             if (song.thumbnailUrl.isNullOrBlank() && cover != null) song.copy(thumbnailUrl = cover) else song
         }
-        val handled = onDevice.mapTo(HashSet()) { it.videoId } + Downloads.downloadNow(context, fetch, record.title)
+        val handled = onDevice.mapTo(HashSet()) { it.videoId } + Downloads.downloadNow(context, fetch, title)
 
         // Read again: the listener may have deleted this download meanwhile, and
         // writing the record back would bring it back from the dead.
         val current = Downloads.collections.value[record.id] ?: record.takeIf { create } ?: return
         val order = listingToRecord(listing.songs, current, handled)
         Downloads.rememberCollection(
-            DownloadTarget(
-                id = current.id,
-                title = current.title,
-                subtitle = current.subtitle,
-                thumbnailUrl = current.thumbnailUrl,
-                playlist = true,
-            ),
+            DownloadTarget(id = current.id, title = title),
             order,
         )
         val arrived = missing.count { it.videoId in handled && it.videoId in Downloads.saved.value }
-        if (announce && arrived > 0) post(context, notification, doneNotification(context, record.title, arrived))
+        if (announce && arrived > 0) post(context, notification, doneNotification(context, title, arrived))
     }
 
     // ---- Reading a playlist -------------------------------------------------
@@ -358,7 +361,12 @@ object PlaylistSync {
      *   when a request failed; [songs] is then whatever came before it, which is
      *   still worth acting on since a check only ever adds.
      */
-    internal class Listing(val songs: List<Song>, val complete: Boolean, val cover: String? = null)
+    internal class Listing(
+        val songs: List<Song>,
+        val complete: Boolean,
+        val cover: String? = null,
+        val title: String? = null,
+    )
 
     /**
      * Every track in a playlist, however many pages it runs to.
@@ -377,12 +385,14 @@ object PlaylistSync {
     ): Listing {
         val opening = first().getOrNull() ?: return Listing(emptyList(), complete = false)
         val cover = opening.header?.thumbnailUrl
+        val title = opening.header?.title
         val songs = LinkedHashMap<String, Song>()
         opening.songs.forEach { songs.putIfAbsent(it.videoId, it) }
         var next = opening.continuation
         while (next != null) {
             delay(PAUSE_MILLIS)
-            val page = more(next).getOrNull() ?: return Listing(songs.values.toList(), complete = false, cover)
+            val page = more(next).getOrNull()
+                ?: return Listing(songs.values.toList(), complete = false, cover, title)
             val before = songs.size
             page.songs.forEach { songs.putIfAbsent(it.videoId, it) }
             // A page with nothing new is a feed that has looped back on itself
@@ -390,7 +400,7 @@ object PlaylistSync {
             if (songs.size == before) break
             next = page.continuation
         }
-        return Listing(songs.values.toList(), complete = true, cover)
+        return Listing(songs.values.toList(), complete = true, cover, title)
     }
 
     /**
@@ -400,10 +410,10 @@ object PlaylistSync {
      * Null for an album, and for the two kinds of playlist with no YouTube copy
      * to compare against: Spotify's own and those imported to this device.
      */
-    internal fun syncableBrowseId(record: SavedCollection): String? {
+    internal fun syncableBrowseId(record: SavedCollection, playlist: Boolean): String? {
         val id = record.id
         return when {
-            !record.playlist || ':' in id || id.startsWith("MP") -> null
+            !playlist || ':' in id || id.startsWith("MP") -> null
             id.startsWith("VL") -> id
             else -> "VL$id"
         }

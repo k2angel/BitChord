@@ -18,10 +18,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.R
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
+import java.util.Locale
 import com.music.bitchord.ui.components.PAGE_GUTTER
 import com.music.bitchord.ui.components.ReplayCardRowSkeleton
 import com.music.bitchord.ui.replay.ReplayCardRow
@@ -70,23 +72,23 @@ fun libraryLinks(): List<LibraryLink> {
  * costs nothing.
  */
 @Composable
-fun libraryDeviceItems(downloadedReleases: List<SavedCollection>): List<ShelfItem> {
+fun libraryDeviceItems(
+    downloadedReleases: List<SavedCollection>,
+    info: Map<String, DownloadedCollectionInfo>,
+): List<ShelfItem> {
     val downloadedPlaylist = stringResource(R.string.downloaded_playlist)
-    return downloadedReleases.map { release ->
+    return downloadedReleases.mapNotNull { release ->
+        val resolved = info[release.id] ?: return@mapNotNull null
         ShelfItem(
-            title = release.title,
-            // The credit the release was downloaded with, because this is also
-            // what the page it opens bills itself by — see `headerLines`, which
-            // reads the kind and the owner back out of it. Saying "Downloaded
-            // playlist" here instead would make that header read "Downloaded
-            // playlist" over "PLAYLIST • 12 SONGS", and the shelf this card is on
-            // already says where it lives.
-            subtitle = release.subtitle.ifBlank { if (release.playlist) downloadedPlaylist else "" },
-            thumbnailUrl = release.thumbnailUrl,
+            title = resolved.title,
+            subtitle = resolved.subtitle.ifBlank {
+                if (resolved.playlist) downloadedPlaylist else ""
+            },
+            thumbnailUrl = resolved.thumbnailUrl,
             videoId = null,
             browseId = Downloads.pageIdFor(release.id),
         )
-    }
+    }.sortedBy { it.title.lowercase(Locale.ROOT) }
 }
 
 /**

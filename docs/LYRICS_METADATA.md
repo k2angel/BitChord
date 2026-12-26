@@ -38,7 +38,10 @@ same priority. Subsonic structured lyrics
 - Sections are localized as Albums / Singles & EPs.
 - Latest release is selected from `ShelfItem.releaseDate` / `releaseType` and shown above
   Top songs.
-- Album list cards do not show release date/year (shared by all album lists).
+- Album list cards do not show release date/year (shared by all album lists),
+  including the Library's On Device shelf and the Downloads folder's album
+  cards; downloaded album metadata is resolved from the snapshot rather than
+  stored in the download record.
 - The label page opens `label:<name>` as an ARTIST page and uses the same layout as artist
   pages for that label's albums, singles/EPs, and top songs.
 

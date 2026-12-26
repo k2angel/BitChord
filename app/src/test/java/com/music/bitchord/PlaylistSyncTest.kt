@@ -26,8 +26,8 @@ class PlaylistSyncTest {
     private fun page(vararg ids: String, next: String? = null, suggested: List<Song> = emptyList()) =
         Result.success(SongPage(songs(*ids), next, suggested))
 
-    private fun record(id: String = "VLPL1", vararg ids: String, playlist: Boolean = true) =
-        SavedCollection(id = id, title = id, playlist = playlist, videoIds = ids.toList())
+    private fun record(id: String = "VLPL1", vararg ids: String) =
+        SavedCollection(id = id, videoIds = ids.toList())
 
     private fun ids(list: List<Song>) = list.map { it.videoId }
 
@@ -102,12 +102,12 @@ class PlaylistSyncTest {
 
     @Test
     fun `only a YouTube playlist is checked, under the id YouTube answers to`() {
-        assertEquals("VLPL1", PlaylistSync.syncableBrowseId(record("VLPL1")))
-        assertEquals("VLPL1", PlaylistSync.syncableBrowseId(record("PL1")))
-        assertNull(PlaylistSync.syncableBrowseId(record("MPREb_1", playlist = false)))
-        assertNull(PlaylistSync.syncableBrowseId(record("VLOLAK1", playlist = false)))
-        assertNull(PlaylistSync.syncableBrowseId(record("local:playlist:sp_local_1")))
-        assertNull(PlaylistSync.syncableBrowseId(record("spotify:playlist:1")))
+        assertEquals("VLPL1", PlaylistSync.syncableBrowseId(record("VLPL1"), playlist = true))
+        assertEquals("VLPL1", PlaylistSync.syncableBrowseId(record("PL1"), playlist = true))
+        assertNull(PlaylistSync.syncableBrowseId(record("MPREb_1"), playlist = false))
+        assertNull(PlaylistSync.syncableBrowseId(record("VLOLAK1"), playlist = false))
+        assertNull(PlaylistSync.syncableBrowseId(record("local:playlist:sp_local_1"), playlist = true))
+        assertNull(PlaylistSync.syncableBrowseId(record("spotify:playlist:1"), playlist = true))
     }
 
     @Test

@@ -1,10 +1,13 @@
 package com.music.bitchord
 
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.download.DownloadProgress
 import com.music.bitchord.download.DownloadSession
 import com.music.bitchord.download.DownloadTarget
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.SavedCollection
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -179,19 +182,47 @@ class DownloadSessionTest {
             id = "VLPL123",
             title = "Late night drive",
             thumbnailUrl = "https://example/cover.jpg",
-            playlist = true,
         )
         // A playlist's tracks are off different releases, and two of these name
         // no release at all — which is why the tag grouping the Albums tab used
         // to do on its own could never put this back together.
         val tracks = listOf(onDisk("a", album = "One"), onDisk("b"), onDisk("c"))
         Downloads.rememberCollection(target, tracks)
+        val info = mapOf(
+            "VLPL123" to DownloadedCollectionInfo(
+                id = "VLPL123",
+                title = "Late night drive",
+                subtitle = "3 songs",
+                headerSubtitle = "Owner",
+                thumbnailUrl = "https://example/cover.jpg",
+                playlist = true,
+            ),
+        )
 
-        val found = Downloads.collectionsAmong(tracks).single()
+        val found = Downloads.collectionsAmong(tracks, info).single()
         assertEquals("Late night drive", found.title)
         assertTrue(found.playlist)
         assertEquals("https://example/cover.jpg", found.thumbnailUrl)
         assertEquals(listOf("a", "b", "c"), found.songs.map { it.videoId })
+    }
+
+    @Test
+    fun `a saved collection stores only its id and track ids`() {
+        val target = DownloadTarget(id = "MPREb1", title = "Motion", thumbnailUrl = "https://example/cover.jpg")
+        Downloads.rememberCollection(target, listOf(onDisk("a"), onDisk("b")))
+
+        val record = Downloads.collections.value.getValue("MPREb1")
+        assertEquals("MPREb1", record.id)
+        assertEquals(listOf("a", "b"), record.videoIds)
+        assertEquals("""{"id":"MPREb1","videoIds":["a","b"]}""", Json.encodeToString(SavedCollection.serializer(), record))
+    }
+
+    @Test
+    fun `a legacy saved collection with album metadata still decodes`() {
+        val legacy = """{"id":"MPREb1","title":"Motion","subtitle":"Artist • Album • 2024","thumbnailUrl":"https://example/cover.jpg","playlist":false,"videoIds":["a","b"]}"""
+        val decoded = Json { ignoreUnknownKeys = true }
+            .decodeFromString(SavedCollection.serializer(), legacy)
+        assertEquals(SavedCollection(id = "MPREb1", videoIds = listOf("a", "b")), decoded)
     }
 
     /**
@@ -202,7 +233,7 @@ class DownloadSessionTest {
      */
     @Test
     fun `a release is only drawn for the files that are still there`() {
-        val target = DownloadTarget(id = "MPREb1", title = "Motion", subtitle = "Calvin Harris")
+        val target = DownloadTarget(id = "MPREb1", title = "Motion")
         Downloads.rememberCollection(target, listOf(onDisk("a"), onDisk("b"), onDisk("c")))
 
         val survivors = listOf(onDisk("a"), onDisk("c"))
@@ -227,24 +258,6 @@ class DownloadSessionTest {
     }
 
     @Test
-    fun `a cached collection cover is retained when the release is downloaded again`() {
-        val target = DownloadTarget(
-            id = "VLPL1",
-            title = "Late night drive",
-            thumbnailUrl = "https://example/cover.jpg",
-            playlist = true,
-        )
-        Downloads.rememberCollection(target, listOf(onDisk("a")))
-        Downloads.rememberCollectionArtwork("VLPL1", "file:///data/user/0/app/files/download-artwork/cover.jpg")
-        Downloads.rememberCollection(target, listOf(onDisk("a"), onDisk("b")))
-
-        assertEquals(
-            "file:///data/user/0/app/files/download-artwork/cover.jpg",
-            Downloads.collections.value.getValue("VLPL1").thumbnailUrl,
-        )
-    }
-
-    @Test
     fun `an empty ask records nothing`() {
         Downloads.rememberCollection(DownloadTarget(id = "MPREb1", title = "Motion"), emptyList())
         assertTrue(Downloads.collections.value.isEmpty())
@@ -264,16 +277,16 @@ class DownloadSessionTest {
     @Test
     fun `playlists and albums downloaded whole both get a card`() {
         Downloads.rememberCollection(
-            DownloadTarget(id = "VLPL1", title = "Late night drive", playlist = true),
+            DownloadTarget(id = "VLPL1", title = "Late night drive"),
             listOf(onDisk("a"), onDisk("b")),
         )
         Downloads.rememberCollection(
-            DownloadTarget(id = "MPREb1", title = "Motion", playlist = false),
+            DownloadTarget(id = "MPREb1", title = "Motion"),
             listOf(onDisk("c")),
         )
 
         val shelf = Downloads.savedReleases(onDiskMap("a", "b", "c"))
-        assertEquals(listOf("Late night drive", "Motion"), shelf.map { it.title })
+        assertEquals(listOf("MPREb1", "VLPL1"), shelf.map { it.id })
     }
 
     /**
@@ -284,7 +297,7 @@ class DownloadSessionTest {
     @Test
     fun `a playlist with nothing downloaded yet is not on the device`() {
         Downloads.rememberCollection(
-            DownloadTarget(id = "VLPL1", title = "Late night drive", playlist = true),
+            DownloadTarget(id = "VLPL1", title = "Late night drive"),
             listOf(onDisk("a"), onDisk("b")),
         )
         assertTrue(Downloads.savedReleases(emptyMap()).isEmpty())
@@ -302,7 +315,7 @@ class DownloadSessionTest {
     @Test
     fun `a playlist whose last file is gone loses its card`() {
         Downloads.rememberCollection(
-            DownloadTarget(id = "VLPL1", title = "Late night drive", playlist = true),
+            DownloadTarget(id = "VLPL1", title = "Late night drive"),
             listOf(onDisk("a"), onDisk("b")),
         )
         assertEquals(1, Downloads.savedReleases(onDiskMap("a")).size)
@@ -310,16 +323,16 @@ class DownloadSessionTest {
     }
 
     @Test
-    fun `cards are in name order, whatever order they were downloaded in`() {
+    fun `saved releases are ordered by id`() {
         listOf("Zephyr", "anthems", "Morning").forEach { title ->
             Downloads.rememberCollection(
-                DownloadTarget(id = "VL$title", title = title, playlist = true),
+                DownloadTarget(id = "VL$title", title = title),
                 listOf(onDisk(title)),
             )
         }
         assertEquals(
-            listOf("anthems", "Morning", "Zephyr"),
-            Downloads.savedReleases(onDiskMap("Zephyr", "anthems", "Morning")).map { it.title },
+            listOf("VLMorning", "VLZephyr", "Vlanthems"),
+            Downloads.savedReleases(onDiskMap("Zephyr", "anthems", "Morning")).map { it.id },
         )
     }
 

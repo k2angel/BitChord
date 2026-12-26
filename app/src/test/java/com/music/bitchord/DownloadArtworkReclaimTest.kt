@@ -3,7 +3,6 @@ package com.music.bitchord
 import com.music.bitchord.download.DownloadStore
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.MediaTagger
-import com.music.bitchord.download.SavedCollection
 import com.music.bitchord.download.SavedSongMetadata
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -47,7 +46,7 @@ class DownloadArtworkReclaimTest {
     }
 
     @Test
-    fun `track and collection records supply the reference set`() {
+    fun `track records supply the reference set`() {
         val metadata = mapOf(
             "a" to SavedSongMetadata(
                 videoId = "a", title = "A", artist = "x", uri = "file:///music/a.flac",
@@ -58,10 +57,7 @@ class DownloadArtworkReclaimTest {
                 thumbnailUrl = "https://i.ytimg.com/remote.jpg",
             ),
         )
-        val collections = mapOf(
-            "p" to SavedCollection(id = "p", title = "P", subtitle = "", thumbnailUrl = "file:///data/app/files/download-artwork/cccc.jpg", playlist = false),
-        )
-        assertEquals(setOf("aaaa.jpg", "cccc.jpg"), Downloads.referencedArtworkNames(metadata, collections))
+        assertEquals(setOf("aaaa.jpg"), Downloads.referencedArtworkNames(metadata))
     }
 
     @Test

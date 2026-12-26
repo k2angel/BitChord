@@ -42,6 +42,18 @@ class LibrarySearchTest {
         assertFalse(usesSpotifyStylePage(HomeShelf("On device", emptyList())))
     }
 
+    @Test fun albumListRowsKeepTheirOwnReleaseType() {
+        assertEquals("EP • Artist", libraryListRowSubtitle("EP • Artist", "Album", prefixKind = false))
+        assertEquals("Album • Artist", libraryListRowSubtitle("Album • Artist", "Album", prefixKind = false))
+        assertEquals("Album", libraryListRowSubtitle("", "Album", prefixKind = false))
+    }
+
+    @Test fun playlistListRowsKeepTheirKindPrefix() {
+        assertEquals("Playlist • Owner", libraryListRowSubtitle("Owner", "Playlist", prefixKind = true))
+        assertEquals("Playlist • Owner", libraryListRowSubtitle("Playlist • Owner", "Playlist", prefixKind = true))
+        assertEquals("Playlist", libraryListRowSubtitle("", "Playlist", prefixKind = true))
+    }
+
     @Test fun filtersAShelf() {
         val shelf = listOf(item("Chill Vibes"), item("Gym"), item("Chill Hop"))
         assertEquals(listOf("Chill Vibes", "Chill Hop"), shelf.filter { it.matchesLibraryQuery("chill") }.map { it.title })

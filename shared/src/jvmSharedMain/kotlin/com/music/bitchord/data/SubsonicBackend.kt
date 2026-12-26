@@ -3,6 +3,7 @@ package com.music.bitchord.data
 import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.ArtistPage
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.KeyedMix
@@ -52,6 +53,8 @@ interface SubsonicBackend {
     suspend fun account(): Result<Account>
     suspend fun accountChannels(): Result<List<AccountChannel>>
     suspend fun library(): Result<LibraryPage>
+    /** Resolve display metadata for releases downloaded whole, keyed by their saved id. */
+    suspend fun downloadedCollectionInfo(ids: List<String>): Result<Map<String, DownloadedCollectionInfo>>
     suspend fun radio(videoId: String, preferVideo: Boolean): Result<List<Song>>
     suspend fun findArtistPageId(name: String): Result<String?>
     suspend fun trackLinks(videoId: String): Result<Song>

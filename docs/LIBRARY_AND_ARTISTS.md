@@ -22,6 +22,28 @@ Rows that predate v5 or have no array fall back to the single `artist` /
 - `ArtistPickerDialog` takes a generic `title` / `subtitle` / `artists` list
   rather than a `Song`.
 
+## List-view subtitles and downloaded release metadata
+
+- The Spotify-style Library list view shows each album's own release type
+  (`Album • Artist`, `EP • Artist`, `Single • Artist`); it only prefixes the
+  generic Album label when the subtitle is empty. Playlist rows keep
+  `Playlist • owner`.
+- Downloaded whole releases are persisted as only `SavedCollection(id, videoIds)`:
+  titles, subtitles, covers, release type and playlist/album distinction are not
+  stored in the download record. This also applies to existing records: old
+  extra JSON fields decode harmlessly and future writes contain only id and
+  track ids.
+- Display metadata is resolved from the local OpenSubsonic snapshot by
+  `SubsonicBackend.downloadedCollectionInfo(ids)` and kept in
+  `MainViewModel.downloadedCollectionInfo`, refreshed when download records,
+  saved tracks, local playlists or a successful sync change. Albums reuse the
+  normal album card subtitle (`Release type • Artist`, no year) and the normal
+  album page header (`Artist • Release type • Year` for the detail header).
+- If an album/playlist is no longer in the snapshot, the resolver falls back to
+  the downloaded tracks' saved metadata (album/artist/cover); local imported
+  playlists resolve from `LocalPlaylistStore`. The Library On Device shelf and
+  Downloads folder both use this resolved metadata.
+
 ## Library "Albums" Show all sorting
 
 `LibrarySort` adds `DATE_ADDED`, `RELEASE_DATE`, `LAST_PLAYED`, `PLAY_COUNT`

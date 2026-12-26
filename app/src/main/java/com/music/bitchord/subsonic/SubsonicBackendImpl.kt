@@ -17,6 +17,7 @@ import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.HomeFeed
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.KeyedMix
@@ -469,7 +470,12 @@ class SubsonicBackendImpl(
         val saved = savedSongIds()
         if (saved.isEmpty()) return emptySet()
         return Downloads.collections.value.values
-            .filter { !it.playlist && it.videoIds.any { id -> id in saved } }
+            .filter { record ->
+                val id = record.id
+                !id.startsWith("VL") && !id.startsWith("PL") &&
+                    !id.startsWith("pl-") && !id.startsWith("local:playlist:") &&
+                    record.videoIds.any { it in saved }
+            }
             .map { it.id }
             .toSet()
     }
@@ -1315,6 +1321,70 @@ class SubsonicBackendImpl(
                 librarySongs = emptyList(),
                 shelves = shelves,
             )
+        }
+    }
+
+    override suspend fun downloadedCollectionInfo(
+        ids: List<String>,
+    ): Result<Map<String, DownloadedCollectionInfo>> = guard {
+        if (ids.isEmpty()) return@guard emptyMap()
+        read { db, gen ->
+            buildMap {
+                ids.distinct().forEach { id ->
+                    val album = db.queryAlbumById(gen, id)
+                    if (album != null) {
+                        put(
+                            id,
+                            DownloadedCollectionInfo(
+                                id = id,
+                                title = album.name,
+                                subtitle = album.releaseListSubtitle(),
+                                headerSubtitle = album.detailHeaderSubtitle(),
+                                thumbnailUrl = cover(album.coverArt),
+                                playlist = false,
+                            ),
+                        )
+                        return@forEach
+                    }
+                    if (id == YtMusicRepository.LIKED_MUSIC) {
+                        val count = count(
+                            db.rawQuery(
+                                "SELECT COUNT(*) FROM songs WHERE generation=? AND starred=1",
+                                arrayOf(gen.toString()),
+                            ),
+                        )
+                        put(
+                            id,
+                            DownloadedCollectionInfo(
+                                id = id,
+                                title = text(R.string.auto_liked),
+                                subtitle = "$count songs",
+                                headerSubtitle = "$count songs",
+                                thumbnailUrl = cover(firstCover(db, "songs", gen, "starred=1")),
+                                playlist = true,
+                            ),
+                        )
+                        return@forEach
+                    }
+                    val playlist = db.queryPlaylistById(gen, stripVl(id))
+                    if (playlist != null) {
+                        val count = playlist.songCount
+                        put(
+                            id,
+                            DownloadedCollectionInfo(
+                                id = id,
+                                title = playlist.name,
+                                subtitle = if (count > 0) "$count songs" else playlist.owner.ifBlank { "Playlist" },
+                                headerSubtitle = playlist.owner.ifBlank {
+                                    if (count > 0) "$count songs" else "Playlist"
+                                },
+                                thumbnailUrl = cover(playlist.coverArt) ?: db.firstPlaylistCover(playlist.id),
+                                playlist = true,
+                            ),
+                        )
+                    }
+                }
+            }
         }
     }
 

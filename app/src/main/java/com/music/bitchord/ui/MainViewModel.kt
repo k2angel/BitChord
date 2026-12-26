@@ -51,6 +51,7 @@ import com.music.bitchord.data.model.Account
 import com.music.bitchord.data.model.AccountChannel
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
+import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.HomeChip
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.withoutRepeatsOf
@@ -73,6 +74,8 @@ import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.EntityType
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.download.SavedCollection
+import com.music.bitchord.download.SavedSongMetadata
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -658,6 +661,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val _detailStack = MutableStateFlow<List<DetailPage>>(emptyList())
     val detailStack: StateFlow<List<DetailPage>> = _detailStack.asStateFlow()
+
+    /**
+     * Display metadata for releases downloaded whole, keyed by their saved id.
+     * The download record itself stores only the id and track ids, so this is
+     * rebuilt from the local catalogue snapshot (and, when the snapshot no
+     * longer has a release, from its downloaded tracks' metadata).
+     */
+    private val _downloadedCollectionInfo = MutableStateFlow<Map<String, DownloadedCollectionInfo>>(emptyMap())
+    val downloadedCollectionInfo: StateFlow<Map<String, DownloadedCollectionInfo>> =
+        _downloadedCollectionInfo.asStateFlow()
+    private var downloadedCollectionInfoJob: Job? = null
 
     /**
      * The app's back stack: the routes pushed over the tabs, interleaved with
@@ -1627,7 +1641,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     loadLibrary()
                     loadAccount()
                     loadPlaylists()
+                    refreshDownloadedCollectionInfo()
                 }
+            }
+        }
+        viewModelScope.launch {
+            combine(Downloads.collections, Downloads.saved) { collections, _ -> collections.keys }
+                .collect { refreshDownloadedCollectionInfo() }
+        }
+        viewModelScope.launch {
+            com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collect {
+                refreshDownloadedCollectionInfo()
             }
         }
         viewModelScope.launch {
@@ -1639,6 +1663,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     loadLibrary()
                     loadAccount()
                     loadPlaylists()
+                    refreshDownloadedCollectionInfo()
                     if (exploreRequested) loadExplore()
                     if (mixesRequested) loadMixes()
                     libraryStale = false
@@ -2229,6 +2254,91 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val identity = listenerKey()
         _library.value = UiState.Loading
         viewModelScope.launch { fetchLibrary(identity) }
+    }
+
+    /**
+     * Re-resolve the display metadata of downloads recorded as whole releases.
+     * Only ids and track ids are persisted on the record; titles, subtitles and
+     * covers come from the catalogue snapshot, or from downloaded track
+     * metadata if the snapshot no longer contains the release.
+     */
+    private fun refreshDownloadedCollectionInfo() {
+        val collections = Downloads.collections.value
+        if (collections.isEmpty()) {
+            downloadedCollectionInfoJob?.cancel()
+            _downloadedCollectionInfo.value = emptyMap()
+            return
+        }
+        downloadedCollectionInfoJob?.cancel()
+        downloadedCollectionInfoJob = viewModelScope.launch {
+            val ids = collections.keys.toList()
+            val app = getApplication<Application>()
+            val resolved = YtMusicRepository.downloadedCollectionInfo(ids)
+                .getOrDefault(emptyMap())
+                .toMutableMap()
+            for (id in ids) {
+                if (id in resolved) continue
+                val localPlaylist = com.music.bitchord.data.spotify.LocalPlaylistStore.getPlaylist(id)
+                if (localPlaylist != null) {
+                    val subtitle = app.getString(R.string.local_playlist_subtitle, localPlaylist.songs.size)
+                    resolved[id] = DownloadedCollectionInfo(
+                        id = id,
+                        title = localPlaylist.title,
+                        subtitle = subtitle,
+                        headerSubtitle = subtitle,
+                        thumbnailUrl = localPlaylist.songs
+                            .firstOrNull { !it.thumbnailUrl.isNullOrBlank() }
+                            ?.thumbnailUrl,
+                        playlist = true,
+                    )
+                } else {
+                    resolved[id] = fallbackCollectionInfo(
+                        app = app,
+                        collection = collections.getValue(id),
+                        metadata = Downloads.collectionMetadata(id),
+                    )
+                }
+            }
+            if (Downloads.collections.value.keys == collections.keys) {
+                _downloadedCollectionInfo.value = resolved.filterKeys { it in collections.keys }
+            }
+        }
+    }
+
+    private fun fallbackCollectionInfo(
+        app: Application,
+        collection: SavedCollection,
+        metadata: List<SavedSongMetadata>,
+    ): DownloadedCollectionInfo {
+        val id = collection.id
+        val playlist = id.startsWith("VL") || id.startsWith("PL") ||
+            id.startsWith("pl-") || id.startsWith("local:playlist:")
+        val artist = metadata.firstNotNullOfOrNull { it.artist.takeIf(String::isNotBlank) }.orEmpty()
+        val thumbnail = metadata.firstNotNullOfOrNull { it.thumbnailUrl?.takeIf(String::isNotBlank) }
+        return if (playlist) {
+            val subtitle = app.getString(R.string.local_playlist_subtitle, collection.videoIds.size)
+            DownloadedCollectionInfo(
+                id = id,
+                title = app.getString(R.string.downloaded_playlist),
+                subtitle = subtitle,
+                headerSubtitle = subtitle,
+                thumbnailUrl = thumbnail,
+                playlist = true,
+            )
+        } else {
+            val title = metadata.firstNotNullOfOrNull { it.albumName?.takeIf(String::isNotBlank) }
+                ?: metadata.firstNotNullOfOrNull { it.title.takeIf(String::isNotBlank) }
+                ?: id
+            val kind = app.getString(R.string.release_type_album)
+            DownloadedCollectionInfo(
+                id = id,
+                title = title,
+                subtitle = listOfNotNull(kind, artist.takeIf { it.isNotBlank() }).joinToString(" • "),
+                headerSubtitle = listOfNotNull(artist.takeIf { it.isNotBlank() }, kind).joinToString(" • "),
+                thumbnailUrl = thumbnail,
+                playlist = false,
+            )
+        }
     }
 
     private suspend fun fetchLibrary(identity: String?) {
@@ -2963,14 +3073,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
          */
 
         fun browseTypeOf(browseId: String, fallback: BrowseType = BrowseType.OTHER): BrowseType = when {
-            // Built for playlists, but an album downloaded whole opens through
-            // the same prefix, and its page should read as the album it is.
-            browseId.startsWith(Downloads.PLAYLIST_PREFIX) ->
-                Downloads.recordIdOf(browseId)
-                    ?.let { Downloads.collections.value[it] }
-                    ?.takeIf { !it.playlist }
-                    ?.let { BrowseType.ALBUM }
-                    ?: BrowseType.PLAYLIST
+            // Downloaded releases open through the same prefix; whether one is
+            // an album or a playlist is resolved from the snapshot in the
+            // instance method below.
+            browseId.startsWith(Downloads.PLAYLIST_PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith(LocalGroups.PREFIX) -> LocalGroups.typeOf(browseId) ?: fallback
             browseId.startsWith(OfflinePlaylists.PREFIX) -> BrowseType.PLAYLIST
             browseId.startsWith("UC") || browseId.startsWith("ar-") ||
@@ -3120,10 +3226,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // YouTube or Apple ever lends it a cover. It takes the cover and
             // credit its own card had instead.
             if (local is UiState.Success) {
-                val record = Downloads.recordIdOf(browseId)?.let { Downloads.collections.value[it] }
+                val resolved = Downloads.recordIdOf(browseId)?.let { _downloadedCollectionInfo.value[it] }
                 val group = LocalGroups.groupOf(browseId, local.data)
-                if (thumbnailUrl == null) artwork = record?.thumbnailUrl ?: group?.thumbnailUrl
-                if (subtitle.isBlank()) credit = (record?.subtitle ?: group?.subtitle)?.ifBlank { null }
+                if (thumbnailUrl == null) artwork = resolved?.thumbnailUrl ?: group?.thumbnailUrl
+                credit = resolved?.headerSubtitle?.ifBlank { null }
+                    ?: if (subtitle.isBlank()) group?.subtitle?.ifBlank { null } else credit
             }
             val state = when {
                 local != null -> local
@@ -3350,11 +3457,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun openLocalGroup(group: LocalGroup) {
         if (_detailStack.value.lastOrNull()?.browseId == group.browseId) return
+        val resolved = group.downloadId?.let { _downloadedCollectionInfo.value[it] }
         _detailStack.value += DetailPage(
             browseId = group.browseId,
             title = group.title,
-            subtitle = group.subtitle,
-            thumbnailUrl = group.thumbnailUrl,
+            subtitle = resolved?.headerSubtitle?.ifBlank { null } ?: group.subtitle,
+            thumbnailUrl = resolved?.thumbnailUrl ?: group.thumbnailUrl,
             songs = if (group.songs.isEmpty()) UiState.Error(text(R.string.no_tracks_here)) else UiState.Success(group.songs),
             type = group.type,
         )
@@ -3626,8 +3734,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * before offering to queue what is behind it — an artist is not a running
      * order, so it gets no queue actions.
      */
-    fun browseTypeOf(browseId: String, fallback: BrowseType = BrowseType.OTHER): BrowseType =
-        Companion.browseTypeOf(browseId, fallback)
+    fun browseTypeOf(browseId: String, fallback: BrowseType = BrowseType.OTHER): BrowseType {
+        if (browseId.startsWith(Downloads.PLAYLIST_PREFIX)) {
+            val resolved = Downloads.recordIdOf(browseId)?.let { _downloadedCollectionInfo.value[it] }
+            if (resolved != null) return if (resolved.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM
+        }
+        return Companion.browseTypeOf(browseId, fallback)
+    }
 
     /**
      * Every track behind an album or playlist, handed to [onResult] once it is

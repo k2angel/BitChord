@@ -119,6 +119,23 @@ internal fun ShelfItem.matchesLibraryQuery(query: String): Boolean {
     return words.all { haystack.contains(it, ignoreCase = true) }
 }
 
+/**
+ * The line under a library list row's title.
+ *
+ * Albums already carry their own release type ("Album", "EP", "Single"…), so
+ * prefixing the shelf's generic "Album" label would read "Album • EP • Artist".
+ * Playlists have no such subtitle and keep "Playlist • owner".
+ */
+internal fun libraryListRowSubtitle(
+    subtitle: String,
+    kindLabel: String,
+    prefixKind: Boolean,
+): String = when {
+    subtitle.isBlank() -> kindLabel
+    !prefixKind || subtitle.startsWith(kindLabel, ignoreCase = true) -> subtitle
+    else -> "$kindLabel • $subtitle"
+}
+
 @Composable
 internal fun SpotifyStyleLibraryPage(
     shelf: HomeShelf,
@@ -212,6 +229,7 @@ internal fun SpotifyStyleLibraryPage(
                     SpotifyLibraryRow(
                         item = item,
                         kindLabel = stringResource(if (isAlbums) Res.string.library_kind_album else Res.string.library_kind_playlist),
+                        prefixKind = !isAlbums,
                         isPinned = pinned,
                         onClick = { onItemClick(item) },
                         onLongPress = { onItemLongPress(item) },
@@ -391,6 +409,7 @@ private val GRID_ROW_GAP = 20.dp
 private fun SpotifyLibraryRow(
     item: ShelfItem,
     kindLabel: String,
+    prefixKind: Boolean,
     isPinned: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
@@ -443,13 +462,8 @@ private fun SpotifyLibraryRow(
                     Spacer(Modifier.width(4.dp))
                 }
                 val sub = localizeCardSubtitle(item.subtitle)
-                val alreadyTyped = sub.startsWith(kindLabel, ignoreCase = true)
                 Text(
-                    text = when {
-                        sub.isBlank() -> kindLabel
-                        alreadyTyped -> sub
-                        else -> "$kindLabel • $sub"
-                    },
+                    text = libraryListRowSubtitle(sub, kindLabel, prefixKind),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

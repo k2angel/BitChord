@@ -1098,6 +1098,7 @@ private fun BitChordApp(
     // page so the Downloads folder recomposes when one is added, the same way it
     // does when a file is.
     val savedCollections by Downloads.collections.collectAsStateWithLifecycle()
+    val collectionInfo by viewModel.downloadedCollectionInfo.collectAsStateWithLifecycle()
     // The playlists and albums among them, for the Library page's On Device
     // shelf. Read off both records: the collection record is what says a
     // release was downloaded whole, and what is on disk is what says it still
@@ -3421,8 +3422,17 @@ private fun BitChordApp(
                                     // the record as well as the list, so downloading an album
                                     // while its folder is open adds the folder rather than
                                     // waiting for the page to be reopened.
-                                    val downloadCollections = remember(folderSongs, savedCollections, isDownloads) {
-                                        if (isDownloads) Downloads.collectionsAmong(folderSongs) else emptyList()
+                                    val downloadCollections = remember(
+                                        folderSongs,
+                                        savedCollections,
+                                        collectionInfo,
+                                        isDownloads,
+                                    ) {
+                                        if (isDownloads) {
+                                            Downloads.collectionsAmong(folderSongs, collectionInfo)
+                                        } else {
+                                            emptyList()
+                                        }
                                     }
                                     LocalFolder(
                                         state = localFolderStates.getOrPut(page.browseId) { LocalFolderState() },
@@ -4009,7 +4019,7 @@ private fun BitChordApp(
                                     pullState = libraryPull,
                                     contentPadding = listPadding,
                                     links = libraryLinks(),
-                                    deviceItems = libraryDeviceItems(downloadedReleases),
+                                    deviceItems = libraryDeviceItems(downloadedReleases, collectionInfo),
                                     offlineMode = offlineMode,
                                 )
                             }
@@ -5600,9 +5610,7 @@ private fun BitChordApp(
                                 DownloadTarget(
                                     id = id,
                                     title = target.title,
-                                    subtitle = target.subtitle,
                                     thumbnailUrl = target.thumbnailUrl,
-                                    playlist = target.type == BrowseType.PLAYLIST,
                                 )
                             },
                     )
