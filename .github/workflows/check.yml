@@ -28,24 +28,15 @@ jobs:
           echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
           echo "ADDON_AUTH_SERVER=${{ secrets.ADDON_AUTH_SERVER }}" >> local.properties
 
-      # Sign debug (and verification release) builds with the release key when
-      # its secrets are available. Fork PRs get no secrets and keep AGP's
-      # automatic debug signing.
-      - name: Write signing keystore
+      # The local debug key, so this APK installs over a local dev build and
+      # back. Fork PRs get no secrets; AGP then makes a throwaway key itself.
+      - name: Write the debug keystore
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          [ -n "$KEYSTORE_BASE64" ] || exit 0
-          echo "$KEYSTORE_BASE64" | base64 -d > bitchord-release.jks
-          {
-            echo "storeFile=bitchord-release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore.properties
+          [ -n "$DEBUG_KEYSTORE_BASE64" ] || exit 0
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
 
       - run: chmod +x gradlew
 
@@ -58,7 +49,7 @@ jobs:
       - name: Build the dev APK
         run: ./gradlew assembleDevDebug
 
-      - name: Build the prod release APK (verification)
+      - name: Build the prod release APK (unsigned verification)
         run: ./gradlew assembleProdRelease
 
       - name: Upload universal dev APK artifact

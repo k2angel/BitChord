@@ -124,9 +124,6 @@ Install the debug APK with `adb`:
 adb install -r app/build/outputs/apk/dev/debug/app-dev-arm64-v8a-debug.apk
 ```
 
-When `keystore.properties` points at an existing release keystore, debug builds
-are signed with that same key; without it, Android's default debug key is used.
-
 The desktop, TV and Wear modules are not part of this fork's build or support scope.
 
 ## Setup
