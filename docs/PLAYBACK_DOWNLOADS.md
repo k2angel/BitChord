@@ -7,9 +7,17 @@
   - Uses the current `activeBaseUrl` (primary/fallback).
 - `PlaybackService`'s `ResolvingDataSource` returns the Subsonic URL first when Subsonic
   is configured. It does not enter the YouTube resolution path.
-- `MediaItem` keeps the existing `bitchord://watch?v=<trackId>` URI;
-  `SubsonicSync.markPlayed` updates the local DB `played` column.
-- In offline mode `prefetchAround` is disabled and scrobble network submission is skipped.
+- `MediaItem` keeps the existing `bitchord://watch?v=<trackId>` URI.
+- `Played threshold` (`AppSettings.playedThresholdPercent`, default 95%, range 20–100%)
+  decides when a track counts as played. Below 100%, reaching `duration × percent` of
+  playback position marks it played; at 100% (or when duration is unknown), it is marked
+  when the track ends naturally. Pauses do not advance the position, and a track change
+  cancels an unmet threshold.
+- Subsonic reports "now playing" when playback starts. Once the played threshold is
+  reached, `SubsonicSync.markPlayed` updates the local DB `played` column and
+  `scrobble(submission=true)` submits the listen. In offline mode the local played state
+  is still updated, while network submission is skipped.
+- In offline mode `prefetchAround` is disabled.
 
 ## Downloads
 - `Downloads.routeFor`: when Subsonic is configured, uses

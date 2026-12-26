@@ -194,6 +194,8 @@
     <string name="switch_to_list_view">Passer à l\'affichage en liste</string>
     <string name="audio_quality">Qualité audio</string>
     <string name="playback">Lecture</string>
+    <string name="played_threshold">Seuil de lecture</string>
+    <string name="played_threshold_subtitle">Marquer un morceau comme lu lorsque la lecture atteint cette position</string>
     <string name="appearance">Apparence</string>
     <string name="storage">Stockage</string>
     <string name="your_data">Sauvegarde et restauration</string>

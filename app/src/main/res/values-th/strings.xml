@@ -200,6 +200,8 @@
     <string name="switch_to_list_view">สลับเป็นมุมมองรายการ</string>
     <string name="audio_quality">คุณภาพเสียง</string>
     <string name="playback">การเล่น</string>
+    <string name="played_threshold">เกณฑ์เล่นแล้ว</string>
+    <string name="played_threshold_subtitle">ทำเครื่องหมายเพลงว่าเล่นแล้วเมื่อตำแหน่งเล่นถึงจุดนี้</string>
     <string name="appearance">ลักษณะที่ปรากฏ</string>
     <string name="storage">พื้นที่จัดเก็บ</string>
     <string name="your_data">สำรองและกู้คืนข้อมูล</string>

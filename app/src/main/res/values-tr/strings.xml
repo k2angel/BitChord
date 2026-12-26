@@ -206,6 +206,8 @@
     <string name="switch_to_list_view">Liste görünümüne geç</string>
     <string name="audio_quality">Ses kalitesi</string>
     <string name="playback">Oynatma</string>
+    <string name="played_threshold">Çalma eşiği</string>
+    <string name="played_threshold_subtitle">Oynatma bu konuma ulaştığında parçayı çalınmış olarak işaretle</string>
     <string name="appearance">Görünüm</string>
     <string name="storage">Depolama</string>
     <string name="your_data">Yedekleme ve Geri Yükleme</string>

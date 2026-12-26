@@ -253,6 +253,8 @@
     <string name="switch_to_list_view">تغییر به نمای فهرستی</string>
     <string name="audio_quality">کیفیت صدا</string>
     <string name="playback">پخش</string>
+    <string name="played_threshold">آستانهٔ پخش</string>
+    <string name="played_threshold_subtitle">پس از رسیدن پخش به این موقعیت، قطعه را پخش‌شده علامت بزن</string>
     <string name="appearance">ظاهر</string>
     <string name="storage">حافظه</string>
     <string name="your_data">پشتیبان‌گیری و بازیابی</string>

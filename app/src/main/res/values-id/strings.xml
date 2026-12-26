@@ -188,6 +188,8 @@
     <string name="switch_to_list_view">Beralih ke tampilan daftar</string>
     <string name="audio_quality">Kualitas audio</string>
     <string name="playback">Pemutaran</string>
+    <string name="played_threshold">Ambang diputar</string>
+    <string name="played_threshold_subtitle">Tandai lagu sebagai sudah diputar saat pemutaran mencapai posisi ini</string>
     <string name="appearance">Tampilan</string>
     <string name="storage">Penyimpanan</string>
     <string name="your_data">Cadangkan dan Pulihkan</string>

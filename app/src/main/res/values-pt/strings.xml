@@ -195,6 +195,8 @@
     <string name="switch_to_list_view">Alternar para visualização em lista</string>
     <string name="audio_quality">Qualidade de áudio</string>
     <string name="playback">Reprodução</string>
+    <string name="played_threshold">Limite de reprodução</string>
+    <string name="played_threshold_subtitle">Marcar uma faixa como reproduzida quando a reprodução chegar a esta posição</string>
     <string name="appearance">Aparência</string>
     <string name="storage">Armazenamento</string>
     <string name="your_data">Backup e restauração</string>

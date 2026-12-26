@@ -975,6 +975,15 @@ object AppSettings {
     val resonanceThresholdPercent = MutableStateFlow(DEFAULT_RESONANCE_THRESHOLD_PERCENT)
     val spotifySpdcToken = MutableStateFlow("")
 
+    /**
+     * How far into a track playback must reach before it counts as played.
+     *
+     * Shared by local Replay counting and Subsonic's played/scrobble state.
+     * At 100% only a track reaching its natural end counts; below that the
+     * percentage is measured against the track length.
+     */
+    val playedThresholdPercent = MutableStateFlow(DEFAULT_PLAYED_THRESHOLD_PERCENT)
+
     // ── Discord Rich Presence ───────────────────────────────────────────
 
     /**
@@ -1436,6 +1445,9 @@ object AppSettings {
         resonanceThresholdPercent.value =
             prefs.getInt(KEY_RESONANCE_THRESHOLD_PERCENT, DEFAULT_RESONANCE_THRESHOLD_PERCENT)
                 .coerceIn(MIN_RESONANCE_THRESHOLD_PERCENT, MAX_RESONANCE_THRESHOLD_PERCENT)
+        playedThresholdPercent.value =
+            prefs.getInt(KEY_PLAYED_THRESHOLD_PERCENT, DEFAULT_PLAYED_THRESHOLD_PERCENT)
+                .coerceIn(MIN_PLAYED_THRESHOLD_PERCENT, MAX_PLAYED_THRESHOLD_PERCENT)
         spotifySpdcToken.value = secret(KEY_SPOTIFY_SPDC_TOKEN)
         replayGenres.value = prefs.getBoolean(KEY_REPLAY_GENRES, true)
         filterNonMusicAudio.value = prefs.getBoolean(KEY_FILTER_NON_MUSIC_AUDIO, true)
@@ -2475,6 +2487,12 @@ object AppSettings {
         prefs.edit().putInt(KEY_RESONANCE_THRESHOLD_PERCENT, clamped).apply()
     }
 
+    fun setPlayedThresholdPercent(value: Int) {
+        val clamped = value.coerceIn(MIN_PLAYED_THRESHOLD_PERCENT, MAX_PLAYED_THRESHOLD_PERCENT)
+        playedThresholdPercent.value = clamped
+        prefs.edit().putInt(KEY_PLAYED_THRESHOLD_PERCENT, clamped).apply()
+    }
+
     /** Writes through to the encrypted store; pass "" to disconnect. */
     fun setDiscordToken(value: String) {
         discordToken.value = value
@@ -2860,6 +2878,10 @@ object AppSettings {
     const val MIN_RESONANCE_THRESHOLD_PERCENT = 10
     const val MAX_RESONANCE_THRESHOLD_PERCENT = 100
 
+    const val DEFAULT_PLAYED_THRESHOLD_PERCENT = 95
+    const val MIN_PLAYED_THRESHOLD_PERCENT = 20
+    const val MAX_PLAYED_THRESHOLD_PERCENT = 100
+
     const val DEFAULT_CACHE_LIMIT_BYTES = 512L * 1024 * 1024
     const val MAX_CACHE_LIMIT_BYTES = 10L * 1024 * 1024 * 1024
 
@@ -3040,6 +3062,7 @@ object AppSettings {
     private const val KEY_RESONANCE_API_KEY = "resonance_api_key"
     private const val KEY_RESONANCE_PRIMARY_ARTIST_ONLY = "resonance_primary_artist_only"
     private const val KEY_RESONANCE_THRESHOLD_PERCENT = "resonance_threshold_percent"
+    private const val KEY_PLAYED_THRESHOLD_PERCENT = "played_threshold_percent"
     private const val KEY_SPOTIFY_SPDC_TOKEN = "spotify_spdc_token"
 
     private const val KEY_DISCORD_USERNAME = "discord_username"

@@ -203,6 +203,8 @@
     <string name="switch_to_list_view">Переключить на список</string>
     <string name="audio_quality">Качество звука</string>
     <string name="playback">Воспроизведение</string>
+    <string name="played_threshold">Порог воспроизведения</string>
+    <string name="played_threshold_subtitle">Отмечать трек как прослушанный, когда воспроизведение достигает этой позиции</string>
     <string name="appearance">Внешний вид</string>
     <string name="storage">Хранилище</string>
     <string name="your_data">Резервное копирование и восстановление</string>

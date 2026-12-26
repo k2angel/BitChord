@@ -370,6 +370,7 @@ fun SettingsScreen(
     val listenBrainzToken by AppSettings.listenBrainzToken.collectAsStateWithLifecycle()
 
     val replayGenres by AppSettings.replayGenres.collectAsStateWithLifecycle()
+    val playedThresholdPercent by AppSettings.playedThresholdPercent.collectAsStateWithLifecycle()
 
     // Read here so the row can say "In a party · ABC123" rather than making
     // somebody open the screen to find out whether they are still in one.
@@ -1150,6 +1151,31 @@ fun SettingsScreen(
                         onClick = onEqualizer,
                     )
                 }
+            }
+            val playedThresholdTitle = stringResource(R.string.played_threshold)
+            row(
+                playedThresholdTitle,
+                "played",
+                "scrobble",
+                "history",
+                "replay",
+                "threshold",
+                "percentage",
+            ) {
+                SliderRow(
+                    icon = SfIcons.History,
+                    title = playedThresholdTitle,
+                    subtitle = stringResource(R.string.played_threshold_subtitle),
+                    value = "$playedThresholdPercent%",
+                    sliderValue = playedThresholdPercent.toFloat(),
+                    onSliderValue = {
+                        AppSettings.setPlayedThresholdPercent(it.roundToInt())
+                    },
+                    valueRange = AppSettings.MIN_PLAYED_THRESHOLD_PERCENT.toFloat()..
+                        AppSettings.MAX_PLAYED_THRESHOLD_PERCENT.toFloat(),
+                    steps = AppSettings.MAX_PLAYED_THRESHOLD_PERCENT -
+                        AppSettings.MIN_PLAYED_THRESHOLD_PERCENT - 1,
+                )
             }
         }
 

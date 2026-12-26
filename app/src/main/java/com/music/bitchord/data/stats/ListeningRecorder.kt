@@ -3,12 +3,12 @@ package com.music.bitchord.data.stats
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
+import com.music.bitchord.data.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
 
 /**
  * Turns the player's ticking into the numbers [ListeningStats] keeps.
@@ -24,11 +24,11 @@ import kotlin.math.min
  *
  * So this is fed from the service's existing progress sampler, which only ticks
  * while audio is actually coming out, and each tick contributes the *wall-clock*
- * time since the last one. Seeking cannot inflate it because position is never
- * consulted. Pausing cannot inflate it because no tick happens. The gap either
- * side of a pause is capped at [MAX_STEP_MS], which is what stops an hour on the
- * lock screen from arriving as an hour of listening on the first tick after
- * resume.
+ * time since the last one to the listening totals. Seeking cannot inflate that
+ * time because position is never consulted for it. Pausing cannot inflate it
+ * because no tick happens. The gap either side of a pause is capped at
+ * [MAX_STEP_MS], which is what stops an hour on the lock screen from arriving
+ * as an hour of listening on the first tick after resume.
  *
  * The cost is that the few seconds before the first tick of each track are not
  * counted. That is a systematic undercount of at most one sample interval per
@@ -37,13 +37,17 @@ import kotlin.math.min
  *
  * ## Minutes and plays are different questions
  *
- * Minutes accumulate continuously. A *play* is counted once, when enough of the
- * track has gone by to call it listened to — the same half-or-four-minutes rule
- * the scrobbler uses, so the two never disagree about what a play is.
+ * Minutes accumulate continuously. A *play* is counted once, when the configured
+ * share of the track has gone by to call it listened to — the same percentage
+ * Subsonic uses, read from [AppSettings.playedThresholdPercent] and evaluated
+ * against the playback position when one is supplied. At 100%, or when a track
+ * has no known length, the play is counted when the track ends naturally
+ * instead.
  */
 object ListeningRecorder {
 
     private var currentId: String? = null
+    private var currentSong: Song? = null
     private var lastSampleAt: Long = 0L
     private var playedThisTrack: Long = 0L
     private var playCounted = false
@@ -53,19 +57,31 @@ object ListeningRecorder {
      * One tick of the player's sampler.
      *
      * [durationMs] is the decoder's figure when it has one; the row's stated
-     * runtime stands in until it does, and a track with neither simply has to
-     * clear the thirty-second floor to count as a play.
+     * runtime stands in until it does. [playbackPositionMs] is the actual
+     * playback position when the player can supply one; without it the
+     * accumulated listening time stands in. A track with no known length waits
+     * for natural completion before counting as a play.
      */
     @Synchronized
-    fun onSample(song: Song, durationMs: Long) {
+    fun onSample(song: Song, durationMs: Long, playbackPositionMs: Long = -1L) {
         val now = System.currentTimeMillis()
         if (song.videoId != currentId) {
             // A new track anchors the clock and contributes nothing yet — see
             // the class note on undercounting.
             currentId = song.videoId
+            currentSong = song
             lastSampleAt = now
             playedThisTrack = 0L
             playCounted = false
+            countThresholdIfReached(song, durationMs, playbackPositionMs)
+            return
+        }
+        currentSong = song
+        if (lastSampleAt == 0L) {
+            // Resumed after a pause: anchor again without discarding the time
+            // already accumulated for this track.
+            lastSampleAt = now
+            countThresholdIfReached(song, durationMs, playbackPositionMs)
             return
         }
         val step = (now - lastSampleAt).coerceIn(0L, MAX_STEP_MS)
@@ -74,12 +90,12 @@ object ListeningRecorder {
         playedThisTrack += step
 
         val length = durationMs.takeIf { it > 0 } ?: song.durationMillis()
-        val threshold = if (length > 0) {
-            min(length / 2, PLAY_CEILING_MS).coerceAtLeast(PLAY_FLOOR_MS)
-        } else {
-            PLAY_FLOOR_MS
-        }
-        val counts = !playCounted && playedThisTrack >= threshold
+        val position = playbackPositionMs.takeIf { it >= 0L } ?: playedThisTrack
+        val counts = !playCounted && PlayedThreshold.isReached(
+            durationMs = length,
+            positionMs = position,
+            percent = AppSettings.playedThresholdPercent.value,
+        )
         if (counts) playCounted = true
 
         ListeningStats.record(enriched(song), step, counts)
@@ -91,7 +107,49 @@ object ListeningRecorder {
     }
 
     /**
-     * Playback stopped, paused, or moved on.
+     * First tick of a track or first tick after a pause: there is no elapsed
+     * step to add to the minutes, but a resumed/restored play may already be
+     * past the configured position, so the play count is still evaluated.
+     */
+    private fun countThresholdIfReached(song: Song, durationMs: Long, playbackPositionMs: Long) {
+        if (playCounted) return
+        val length = durationMs.takeIf { it > 0 } ?: song.durationMillis()
+        val position = playbackPositionMs.takeIf { it >= 0L } ?: playedThisTrack
+        if (!PlayedThreshold.isReached(length, position, AppSettings.playedThresholdPercent.value)) return
+        playCounted = true
+        ListeningStats.record(enriched(song), 0L, countsAsPlay = true)
+    }
+
+    /**
+     * Playback paused. The pause itself is not listening, so the next tick
+     * anchors instead of contributing, but the time already accumulated for
+     * this track survives for the resume.
+     */
+    @Synchronized
+    fun onPaused() {
+        lastSampleAt = 0L
+        samplesSinceFlush = 0
+        ListeningStats.flush()
+    }
+
+    /**
+     * The track reached its natural end, which counts as a play even at 100%
+     * or when no duration was ever known. Safe to call after the threshold
+     * already counted it; the play is only recorded once per playback.
+     */
+    @Synchronized
+    fun onCompleted(song: Song? = null) {
+        val completed = currentSong ?: song ?: return
+        if (!playCounted) {
+            playCounted = true
+            ListeningStats.record(enriched(completed), 0L, countsAsPlay = true)
+        }
+        samplesSinceFlush = 0
+        ListeningStats.flush()
+    }
+
+    /**
+     * Playback stopped or moved on to another track.
      *
      * Forgetting the current track is what makes the *next* tick anchor rather
      * than contribute: without it, a player paused for an afternoon would hand
@@ -100,6 +158,8 @@ object ListeningRecorder {
     @Synchronized
     fun onStopped() {
         currentId = null
+        currentSong = null
+        lastSampleAt = 0L
         playedThisTrack = 0L
         playCounted = false
         samplesSinceFlush = 0
@@ -177,12 +237,6 @@ object ListeningRecorder {
      * full, while the unbounded gap across a pause is not.
      */
     private const val MAX_STEP_MS = 8_000L
-
-    /** Under half a minute is not a listen, however it ended. */
-    private const val PLAY_FLOOR_MS = 30_000L
-
-    /** Past four minutes, half a track is more listening than anyone disputes. */
-    private const val PLAY_CEILING_MS = 4 * 60 * 1000L
 
     /** Six ticks — about half a minute of listening between disk writes. */
     private const val FLUSH_EVERY = 6

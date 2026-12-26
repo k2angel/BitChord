@@ -191,6 +191,8 @@
     <string name="show_all">Pokaż wszystkie</string>
     <string name="audio_quality">Jakość audio</string>
     <string name="playback">Odtwarzanie</string>
+    <string name="played_threshold">Próg odtworzenia</string>
+    <string name="played_threshold_subtitle">Oznacz utwór jako odtworzony, gdy odtwarzanie dotrze do tej pozycji</string>
     <string name="appearance">Wygląd</string>
     <string name="storage">Pamięć masowa</string>
     <string name="your_data">Kopia zapasowa i przywracanie</string>

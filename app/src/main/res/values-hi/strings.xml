@@ -193,6 +193,8 @@
     <string name="switch_to_list_view">लिस्ट व्यू पर स्विच करें</string>
     <string name="audio_quality">ऑडियो क्वालिटी</string>
     <string name="playback">प्लेबैक</string>
+    <string name="played_threshold">प्लेबैक सीमा</string>
+    <string name="played_threshold_subtitle">प्लेबैक इस स्थिति तक पहुँचने पर ट्रैक को प्ले किया गया चिह्नित करें</string>
     <string name="appearance">दिखावट</string>
     <string name="storage">स्टोरेज</string>
     <string name="your_data">बैकअप और रीस्टोर</string>

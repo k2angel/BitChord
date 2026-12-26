@@ -188,6 +188,8 @@
     <string name="switch_to_list_view">リスト表示に切り替え</string>
     <string name="audio_quality">音質</string>
     <string name="playback">再生</string>
+    <string name="played_threshold">再生済みにする位置</string>
+    <string name="played_threshold_subtitle">再生位置がこの割合に達したら再生済みとして記録します</string>
     <string name="appearance">外観</string>
     <string name="storage">ストレージ</string>
     <string name="your_data">バックアップと復元</string>

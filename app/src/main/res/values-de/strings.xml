@@ -193,6 +193,8 @@
     <string name="switch_to_list_view">Zur Listenansicht wechseln</string>
     <string name="audio_quality">Audioqualität</string>
     <string name="playback">Wiedergabe</string>
+    <string name="played_threshold">Gespielt-Schwelle</string>
+    <string name="played_threshold_subtitle">Titel als gespielt markieren, sobald die Wiedergabe diese Position erreicht</string>
     <string name="appearance">Erscheinungsbild</string>
     <string name="storage">Speicher</string>
     <string name="your_data">Sichern und Wiederherstellen</string>

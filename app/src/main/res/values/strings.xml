@@ -261,6 +261,8 @@
     <string name="switch_to_list_view">Switch to list view</string>
     <string name="audio_quality">Audio quality</string>
     <string name="playback">Playback</string>
+    <string name="played_threshold">Played threshold</string>
+    <string name="played_threshold_subtitle">Mark a track as played once playback reaches this position</string>
     <string name="appearance">Appearance</string>
     <string name="storage">Storage</string>
     <string name="your_data">Backup and Restore</string>

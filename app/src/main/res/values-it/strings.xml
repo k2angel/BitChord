@@ -220,6 +220,8 @@
     <string name="switch_to_list_view">Passa alla vista a elenco</string>
     <string name="audio_quality">Qualità audio</string>
     <string name="playback">Riproduzione</string>
+    <string name="played_threshold">Soglia di riproduzione</string>
+    <string name="played_threshold_subtitle">Segna un brano come riprodotto quando la riproduzione raggiunge questa posizione</string>
     <string name="appearance">Aspetto</string>
     <string name="storage">Archiviazione</string>
     <string name="your_data">Backup e ripristino</string>

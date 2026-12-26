@@ -246,6 +246,8 @@
     <string name="switch_to_list_view">Byt till listvy</string>
     <string name="audio_quality">Ljudkvalitet</string>
     <string name="playback">Uppspelning</string>
+    <string name="played_threshold">Uppspelningsgräns</string>
+    <string name="played_threshold_subtitle">Markera ett spår som uppspelat när uppspelningen når den här positionen</string>
     <string name="appearance">Utseende</string>
     <string name="storage">Lagring</string>
     <string name="your_data">Din data</string>

@@ -194,6 +194,8 @@
     <string name="switch_to_list_view">מעבר לתצוגת רשימה</string>
     <string name="audio_quality">איכות אודיו</string>
     <string name="playback">השמעה</string>
+    <string name="played_threshold">סף השמעה</string>
+    <string name="played_threshold_subtitle">סמן רצועה כמושמעת כשההשמעה מגיעה למיקום הזה</string>
     <string name="appearance">מראה</string>
     <string name="storage">אחסון</string>
     <string name="your_data">גיבוי ושחזור</string>

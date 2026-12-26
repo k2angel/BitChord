@@ -186,6 +186,8 @@
     <string name="switch_to_list_view">切換到列表檢視</string>
     <string name="audio_quality">音訊質量</string>
     <string name="playback">播放</string>
+    <string name="played_threshold">已播放閾值</string>
+    <string name="played_threshold_subtitle">播放進度達到此位置後將曲目標記為已播放</string>
     <string name="appearance">外觀</string>
     <string name="storage">儲存空間</string>
     <string name="your_data">備份與還原</string>

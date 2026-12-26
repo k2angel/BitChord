@@ -139,10 +139,12 @@ import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
 import com.music.bitchord.data.stats.ListeningRecorder
+import com.music.bitchord.data.stats.PlayedThreshold
 import com.music.bitchord.data.innertube.PlayerClient
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.model.usesDeviceLikes
 import com.music.bitchord.data.model.isUnresolvedSpotify
 import com.music.bitchord.data.remote.RemoteArtworkStore
@@ -983,8 +985,10 @@ class PlaybackService : MediaLibraryService() {
 
     private var scrobbleManager: ScrobbleManager? = null
     private var subsonicScrobbleJob: Job? = null
+    private var subsonicThresholdJob: Job? = null
     private var subsonicScrobbleSong: Song? = null
     private var subsonicScrobbleStartMs: Long = 0L
+    private var subsonicScrobbleMarked = false
     private var listenBrainzSong: Song? = null
 
     private var listenBrainzStartMs: Long = 0L
@@ -1305,18 +1309,24 @@ class PlaybackService : MediaLibraryService() {
             val song = exoPlayer.currentMediaItem?.toSong()
             val durationMs = exoPlayer.duration.takeIf { it > 0 }
             scrobbleManager?.onPlayerStateChanged(isPlaying, song, durationMs)
-            if (isPlaying && com.music.bitchord.subsonic.SubsonicConfig.isConfigured &&
-                subsonicScrobbleSong?.videoId != song?.videoId
-            ) {
-                startSubsonicScrobble(song, durationMs)
+            if (isPlaying && com.music.bitchord.subsonic.SubsonicConfig.isConfigured) {
+                if (subsonicScrobbleSong?.videoId != song?.videoId) {
+                    startSubsonicScrobble(song, durationMs)
+                } else if (song != null) {
+                    maybeUpdateSubsonicThreshold(song, exoPlayer.currentPosition, durationMs)
+                }
             }
 
             // The listening record has to be told a pause happened, not merely
             // stop being told about play: its sampler measures the gap between
             // ticks, and an unclosed one across a pause is an afternoon on the
             // lock screen arriving as an afternoon of listening.
-            if (!isPlaying) ListeningRecorder.onStopped()
-            if (!isPlaying) resonanceThresholdJob?.cancel()
+            if (!isPlaying) {
+                ListeningRecorder.onPaused()
+                resonanceThresholdJob?.cancel()
+                subsonicThresholdJob?.cancel()
+                subsonicThresholdJob = null
+            }
 
             // ListenBrainz: "now playing" on play/resume too, not just on
             // transition — a track started from idle or resumed from pause
@@ -1396,7 +1406,17 @@ class PlaybackService : MediaLibraryService() {
             if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                 invalidateQueueUndo()
                 lastSeekAt = SystemClock.elapsedRealtime()
-                if (exoPlayer.isPlaying) pushDiscordPresence(exoPlayer)
+                if (exoPlayer.isPlaying) {
+                    pushDiscordPresence(exoPlayer)
+                    val song = exoPlayer.currentMediaItem?.toSong()
+                    if (song != null) {
+                        maybeUpdateSubsonicThreshold(
+                            song,
+                            newPosition.positionMs,
+                            exoPlayer.duration.takeIf { it > 0 },
+                        )
+                    }
+                }
                 updateLyricSubtitle()
                 // The watch extrapolates its progress ring from the last
                 // position it was given, the same way Discord does.
@@ -1549,6 +1569,16 @@ class PlaybackService : MediaLibraryService() {
                     }
                     resonanceThresholdJob?.cancel()
                 }
+                ListeningRecorder.onCompleted(lastSong)
+                ListeningRecorder.onStopped()
+                completeSubsonicPlayback()
+                subsonicScrobbleJob?.cancel()
+                subsonicScrobbleJob = null
+                subsonicThresholdJob?.cancel()
+                subsonicThresholdJob = null
+                subsonicScrobbleSong = null
+                subsonicScrobbleStartMs = 0L
+                subsonicScrobbleMarked = false
                 listenBrainzSong = null
                 listenBrainzStartMs = 0L
                 listenBrainzDurationMs = null
@@ -5065,12 +5095,22 @@ class PlaybackService : MediaLibraryService() {
         PlaybackTracker.onTrackChanged(lastPositionSeconds)
         lastPositionSeconds = 0
 
+        // Playback finished naturally (or is ending now): count the previous
+        // track as played before the new song resets the per-track state.
+        if (previousEnded) {
+            ListeningRecorder.onCompleted(listenBrainzSong)
+            completeSubsonicPlayback()
+        }
+
         // Scrobbling: stop old song, start new song
         scrobbleManager?.onSongStop()
         subsonicScrobbleJob?.cancel()
         subsonicScrobbleJob = null
+        subsonicThresholdJob?.cancel()
+        subsonicThresholdJob = null
         subsonicScrobbleSong = null
         subsonicScrobbleStartMs = 0L
+        subsonicScrobbleMarked = false
         // And the local record, which needs the transition even when the track
         // id doesn't change: repeat-one plays the same song again, and without
         // this the second play through is a continuation of the first and is
@@ -8369,7 +8409,13 @@ class PlaybackService : MediaLibraryService() {
                     // that ticks exactly while audio is coming out, which is what
                     // makes it the right place to count from.
                     player.currentMediaItem?.toSong()?.let {
-                        ListeningRecorder.onSample(it, player.duration)
+                        ListeningRecorder.onSample(it, player.duration, player.currentPosition)
+                        maybeUpdateSubsonicThreshold(
+                            it,
+                            player.currentPosition,
+                            player.duration.takeIf { d -> d > 0 },
+                            replaceScheduledTimer = false,
+                        )
                     }
                     // Only two primitive preference values. Queue JSON is
                     // written from onTimelineChanged, never from this loop.
@@ -8396,16 +8442,22 @@ class PlaybackService : MediaLibraryService() {
                         player?.currentMediaItem?.toSong()?.let {
                             val length = speakers.durationMs.takeIf { d -> d != C.TIME_UNSET && d > 0 }
                                 ?: (player?.duration ?: 0L)
-                            ListeningRecorder.onSample(it, length)
+                            ListeningRecorder.onSample(it, length, speakers.positionMs)
+                            maybeUpdateSubsonicThreshold(
+                                it,
+                                speakers.positionMs,
+                                length,
+                                replaceScheduledTimer = false,
+                            )
                         }
                     } else if (remoteSampling) {
                         // Paused on the speaker: close the gap like a local pause does.
-                        ListeningRecorder.onStopped()
+                        ListeningRecorder.onPaused()
                     }
                     remoteSampling = playingRemotely
                 } else if (remoteSampling) {
                     remoteSampling = false
-                    ListeningRecorder.onStopped()
+                    ListeningRecorder.onPaused()
                 }
                 delay(PROGRESS_SAMPLE_MS)
             }
@@ -9816,6 +9868,8 @@ class PlaybackService : MediaLibraryService() {
         scrobbleManager = null
         subsonicScrobbleJob?.cancel()
         subsonicScrobbleJob = null
+        subsonicThresholdJob?.cancel()
+        subsonicThresholdJob = null
         resonanceThresholdJob?.cancel()
         resonanceThresholdJob = null
         // Last chance to get the current track's minutes onto disk: the scope is
@@ -9865,38 +9919,119 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * Subsonic scrobble write-back: reports "now playing" on start and submits
-     * the listen once the configured threshold has elapsed. Runs independently
-     * of the removed Last.fm writer.
+     * Subsonic scrobble write-back: reports "now playing" on start, then marks
+     * the track played and submits the listen once playback reaches the shared
+     * played threshold (or the track ends naturally). Runs independently of the
+     * removed Last.fm writer.
      */
     private fun startSubsonicScrobble(song: Song?, durationMs: Long?) {
         if (song == null || !com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
         subsonicScrobbleJob?.cancel()
         subsonicScrobbleJob = null
+        subsonicThresholdJob?.cancel()
+        subsonicThresholdJob = null
         val id = song.videoId
         val startMs = System.currentTimeMillis()
         subsonicScrobbleSong = song
         subsonicScrobbleStartMs = startMs
-        com.music.bitchord.subsonic.SubsonicSync.markPlayed(id, startMs)
-        if (AppSettings.offlineMode.value) return
-        val durationSec = ((durationMs ?: 0L) / 1000L).toInt().takeIf { it > 0 }
-            ?: song.durationText?.let { text ->
-                val parts = text.split(":")
-                if (parts.size == 2) {
-                    ((parts[0].toIntOrNull() ?: 0) * 60 + (parts[1].toIntOrNull() ?: 0))
-                } else 0
-            } ?: 0
-        subsonicScrobbleJob = scope.launch(Dispatchers.IO) {
-            runCatching { com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = false) }
-            val minDuration = AppSettings.scrobbleMinDuration.value
-            if (durationSec <= minDuration) return@launch
-            val percent = AppSettings.scrobbleDelayPercent.value
-            val seconds = AppSettings.scrobbleDelaySeconds.value
-            val thresholdMs = kotlin.math.min(
-                (durationSec * 1000L * percent).toLong(),
-                seconds * 1000L,
-            ).coerceAtLeast(0L)
-            if (thresholdMs > 0L) delay(thresholdMs)
+        subsonicScrobbleMarked = false
+        if (!AppSettings.offlineMode.value) {
+            subsonicScrobbleJob = scope.launch(Dispatchers.IO) {
+                runCatching {
+                    com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = false)
+                }
+            }
+        }
+        maybeUpdateSubsonicThreshold(
+            song,
+            currentPlaybackPositionMs(),
+            resolveDurationMs(song, durationMs),
+        )
+    }
+
+    private fun resolveDurationMs(song: Song, durationMs: Long?): Long =
+        durationMs?.takeIf { it > 0L } ?: song.durationMillis()
+
+    private fun isAudioPlaying(): Boolean {
+        val active = player ?: return false
+        return active.isPlaying || (speakers.active && speakers.isPlaying)
+    }
+
+    private fun currentPlaybackPositionMs(): Long {
+        val active = player ?: return 0L
+        return (if (speakers.active) speakers.positionMs else active.currentPosition).coerceAtLeast(0L)
+    }
+
+    private fun currentPlaybackDurationMs(song: Song): Long {
+        val active = player ?: return resolveDurationMs(song, null)
+        val reported = if (speakers.active) speakers.durationMs else active.duration
+        return resolveDurationMs(song, reported.takeIf { it > 0L })
+    }
+
+    /**
+     * Checks the current play against [AppSettings.playedThresholdPercent] and
+     * arms a position-checked timer for it. While paused the timer is cancelled
+     * and re-armed on resume; a seek re-evaluates from the new position.
+     */
+    private fun maybeUpdateSubsonicThreshold(
+        song: Song,
+        positionMs: Long,
+        durationMs: Long?,
+        replaceScheduledTimer: Boolean = true,
+    ) {
+        if (!com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
+        if (subsonicScrobbleSong?.videoId != song.videoId ||
+            subsonicScrobbleStartMs <= 0L ||
+            subsonicScrobbleMarked
+        ) {
+            return
+        }
+        val percent = AppSettings.playedThresholdPercent.value
+        val length = resolveDurationMs(song, durationMs)
+        if (PlayedThreshold.isReached(length, positionMs, percent)) {
+            fireSubsonicThreshold(song)
+            return
+        }
+        val clamped = PlayedThreshold.clampPercent(percent)
+        if (clamped >= 100 || length <= 0L) {
+            // 100% waits for natural completion, and an unknown length has no
+            // position to measure yet.
+            subsonicThresholdJob?.cancel()
+            subsonicThresholdJob = null
+            return
+        }
+        if (!replaceScheduledTimer && subsonicThresholdJob?.isActive == true) return
+        val thresholdMs = PlayedThreshold.thresholdMs(length, clamped)
+        val remaining = thresholdMs - positionMs.coerceAtLeast(0L)
+        if (remaining <= 0L) {
+            fireSubsonicThreshold(song)
+            return
+        }
+        subsonicThresholdJob?.cancel()
+        subsonicThresholdJob = scope.launch {
+            delay(remaining)
+            subsonicThresholdJob = null
+            val current = player?.currentMediaItem?.toSong()
+            if (current?.videoId != song.videoId || !isAudioPlaying()) return@launch
+            maybeUpdateSubsonicThreshold(
+                song,
+                currentPlaybackPositionMs(),
+                currentPlaybackDurationMs(song),
+            )
+        }
+    }
+
+    private fun fireSubsonicThreshold(song: Song) {
+        if (subsonicScrobbleSong?.videoId != song.videoId) return
+        val startMs = subsonicScrobbleStartMs
+        if (startMs <= 0L || subsonicScrobbleMarked) return
+        subsonicScrobbleMarked = true
+        subsonicThresholdJob?.cancel()
+        subsonicThresholdJob = null
+        com.music.bitchord.subsonic.SubsonicSync.markPlayed(song.videoId, startMs)
+        if (AppSettings.offlineMode.value || !com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
+        val id = song.videoId
+        scope.launch(Dispatchers.IO) {
             val submitted = runCatching {
                 com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = true)
             }.isSuccess
@@ -9904,6 +10039,12 @@ class PlaybackService : MediaLibraryService() {
                 com.music.bitchord.subsonic.SubsonicReplayImport.onLocalScrobble(id)
             }
         }
+    }
+
+    private fun completeSubsonicPlayback() {
+        val song = subsonicScrobbleSong ?: return
+        if (subsonicScrobbleStartMs <= 0L) return
+        fireSubsonicThreshold(song)
     }
 
     private fun loadLyricsForCurrentTrack() {

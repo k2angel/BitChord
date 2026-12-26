@@ -2,6 +2,11 @@
 
 ## Local recording
 - `ListeningRecorder` → `ListeningStats.record(song, playedMs, countsAsPlay)`.
+- Minutes accumulate from sampler wall-clock time while audio plays; pauses reset the
+  anchor without discarding the track's accumulated time.
+- A play is counted once when the configured `playedThresholdPercent` (default 95%,
+  range 20–100%) of the track has played, using the same shared calculation as Subsonic.
+  At 100%, or when duration is unknown, the play is counted on natural track completion.
 - `ListeningStats` stores monthly JSON files (tracks / artists / albums / hours / days).
 - `recordAt(song, playedMs, plays, timestampMs)` allows importing multiple plays at past
   timestamps.
