@@ -4,7 +4,6 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.download.DownloadedCollection
-import com.music.bitchord.download.Downloads
 import java.util.Locale
 
 /**
@@ -12,11 +11,11 @@ import java.util.Locale
  * folder's Albums or Artists tab as a page of its own — the same release page
  * an album off YouTube gets, not a list drawn inline in the folder.
  *
- * [browseId] is what makes it a page. A release downloaded whole is its own
- * download record's page ([Downloads.pageIdFor]); anything grouped off tags is
- * a [LocalGroups] id naming the folder and the name, so the page can be read
- * again after a delete or a rescan, or reopened from the player's "Playing
- * from", without anything having to hold on to the rows.
+ * [browseId] is what makes it a page. A release downloaded whole keeps its
+ * normal album/playlist id, so it opens the common release page; anything
+ * grouped off tags is a [LocalGroups] id naming the folder and the name, so
+ * the page can be read again after a delete or a rescan, or reopened from the
+ * player's "Playing from", without anything having to hold on to the rows.
  */
 data class LocalGroup(
     val browseId: String,
@@ -130,7 +129,9 @@ object LocalGroups {
     ): List<LocalGroup> {
         val asked = collections.map { collection ->
             LocalGroup(
-                browseId = Downloads.pageIdFor(collection.id),
+                // Remove the legacy "local:playlist:" wrapper for records the
+                // snapshot can answer: they open the normal album/playlist page.
+                browseId = collection.id,
                 title = collection.title,
                 // A playlist's tracks are off forty releases, so the first
                 // one's artist is no credit for it.

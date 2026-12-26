@@ -27,7 +27,8 @@
   for offline mode and local URI detection during playback. `SavedCollection` stores
   only the release `id` and its `videoIds`; titles, subtitles, covers and album/playlist
   kinds are resolved from the local OpenSubsonic snapshot when displayed, with saved
-  track metadata as the fallback.
+  track metadata as the fallback. Downloaded releases open their normal album/playlist
+  page rather than a separate `local:playlist:` page.
 
 ## Cast
 - `PlaybackService.resolveForCast` obtains the Subsonic URL through the resolver.

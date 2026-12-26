@@ -2421,11 +2421,17 @@ private fun BitChordApp(
             // exactly as one opened from the Library tab stacks over that, so
             // back from the release lands on the grid rather than skipping
             // past it.
+            // Downloaded albums and server playlists now open their normal
+            // release page. Start it with the resolved page header/cover so a
+            // snapshot that no longer has the release still shows full metadata
+            // over the seeded downloaded copy. Legacy local:playlist ids still
+            // resolve through their record id.
+            val saved = Downloads.recordIdOf(id)?.let { collectionInfo[it] } ?: collectionInfo[id]
             viewModel.openDetail(
                 browseId = id,
                 title = item.title,
-                subtitle = item.subtitle,
-                thumbnailUrl = item.thumbnailUrl,
+                subtitle = saved?.headerSubtitle?.ifBlank { null } ?: item.subtitle,
+                thumbnailUrl = item.thumbnailUrl ?: saved?.thumbnailUrl,
             )
         }
     }

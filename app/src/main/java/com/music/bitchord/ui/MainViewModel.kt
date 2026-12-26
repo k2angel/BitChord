@@ -2305,6 +2305,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Resolve a saved download record for either its normal album/playlist id
+     * or the legacy `local:playlist:` page id.
+     */
+    private fun downloadedCollectionInfoFor(browseId: String): DownloadedCollectionInfo? {
+        val id = Downloads.recordIdOf(browseId)
+            ?: browseId.takeIf { it in Downloads.collections.value }
+            ?: return null
+        return _downloadedCollectionInfo.value[id]
+    }
+
     private fun fallbackCollectionInfo(
         app: Application,
         collection: SavedCollection,
@@ -3226,7 +3237,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // YouTube or Apple ever lends it a cover. It takes the cover and
             // credit its own card had instead.
             if (local is UiState.Success) {
-                val resolved = Downloads.recordIdOf(browseId)?.let { _downloadedCollectionInfo.value[it] }
+                val resolved = downloadedCollectionInfoFor(browseId)
                 val group = LocalGroups.groupOf(browseId, local.data)
                 if (thumbnailUrl == null) artwork = resolved?.thumbnailUrl ?: group?.thumbnailUrl
                 credit = resolved?.headerSubtitle?.ifBlank { null }
@@ -3458,6 +3469,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openLocalGroup(group: LocalGroup) {
         if (_detailStack.value.lastOrNull()?.browseId == group.browseId) return
         val resolved = group.downloadId?.let { _downloadedCollectionInfo.value[it] }
+        if (group.downloadId != null) {
+            // Downloaded whole: use the normal release page, keeping the
+            // download record for delete-download actions and badges.
+            openDetail(
+                browseId = group.browseId,
+                title = group.title,
+                subtitle = resolved?.headerSubtitle?.ifBlank { null } ?: group.subtitle,
+                thumbnailUrl = resolved?.thumbnailUrl ?: group.thumbnailUrl,
+                type = group.type,
+            )
+            return
+        }
         _detailStack.value += DetailPage(
             browseId = group.browseId,
             title = group.title,
@@ -3735,9 +3758,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * order, so it gets no queue actions.
      */
     fun browseTypeOf(browseId: String, fallback: BrowseType = BrowseType.OTHER): BrowseType {
-        if (browseId.startsWith(Downloads.PLAYLIST_PREFIX)) {
-            val resolved = Downloads.recordIdOf(browseId)?.let { _downloadedCollectionInfo.value[it] }
-            if (resolved != null) return if (resolved.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM
+        downloadedCollectionInfoFor(browseId)?.let {
+            return if (it.playlist) BrowseType.PLAYLIST else BrowseType.ALBUM
         }
         return Companion.browseTypeOf(browseId, fallback)
     }

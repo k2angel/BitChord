@@ -43,6 +43,13 @@ Rows that predate v5 or have no array fall back to the single `artist` /
   the downloaded tracks' saved metadata (album/artist/cover); local imported
   playlists resolve from `LocalPlaylistStore`. The Library On Device shelf and
   Downloads folder both use this resolved metadata.
+- Downloaded albums and synced playlists keep their normal release id and open
+  the common album/playlist page from On Device and the Downloads folder, so
+  album Overview metadata, library state, artist links, downloaded badges and
+  the full online listing / offline downloaded-only filtering match Library
+  and Search. `Downloads.pageIdFor()` remains only as a legacy `local:playlist:`
+  page id accepted by `MainViewModel` for older navigation/records; local
+  imported playlists still use their local page.
 
 ## Library "Albums" Show all sorting
 

@@ -21,7 +21,6 @@ import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.DownloadedCollectionInfo
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.AppSettings
-import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.SavedCollection
 import java.util.Locale
 import com.music.bitchord.ui.components.PAGE_GUTTER
@@ -86,7 +85,10 @@ fun libraryDeviceItems(
             },
             thumbnailUrl = resolved.thumbnailUrl,
             videoId = null,
-            browseId = Downloads.pageIdFor(release.id),
+            // Open the normal release page rather than a separate local-copy
+            // page. The synced snapshot supplies all album metadata offline,
+            // and openDetail seeds the downloaded tracks while it loads.
+            browseId = release.id,
         )
     }.sortedBy { it.title.lowercase(Locale.ROOT) }
 }
