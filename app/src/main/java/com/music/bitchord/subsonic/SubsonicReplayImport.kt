@@ -6,6 +6,7 @@ import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.stats.ListeningStats
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -27,21 +28,52 @@ object SubsonicReplayImport {
     fun init(context: Context, db: SubsonicDatabase) {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         database = db
+        // One-time move of the old SharedPreferences baselines into the
+        // snapshot database, where a successful scrobble updates them in the
+        // same transaction as the pending row and the local play count.
+        val legacy =
+            prefs.all.mapNotNull { (key, value) ->
+                val plays = value as? Int ?: return@mapNotNull null
+                val separator = key.lastIndexOf('|')
+                if (separator <= 0 || separator >= key.lastIndex || plays <= 0) {
+                    return@mapNotNull null
+                }
+                Triple(key.substring(0, separator), key.substring(separator + 1), plays)
+            }
+        if (legacy.isNotEmpty()) {
+            db.importLegacyBaselines(legacy)
+            prefs.edit().clear().apply()
+        }
     }
 
-    private fun baselineKey(server: String, songId: String): String = "$server|$songId"
-
-    fun onLocalScrobble(songId: String) {
-        if (!::prefs.isInitialized || !SubsonicConfig.isConfigured || songId.isBlank()) return
-        val key = baselineKey(SubsonicConfig.baseUrl, songId)
-        val previous = prefs.getInt(key, 0)
-        prefs.edit().putInt(key, previous + 1).apply()
+    /**
+     * Folds one server-accepted scrobble into both the Replay import baseline
+     * and the local snapshot. Returns false for an already consumed row.
+     */
+    fun completeLocalScrobble(
+        songId: String,
+        startMs: Long,
+        account: String,
+    ): Boolean {
+        val db = database ?: return false
+        if (!SubsonicConfig.isConfigured || songId.isBlank() || startMs <= 0L) return false
+        return db.confirmPendingPlay(
+            account = account,
+            serverUrl = SubsonicConfig.baseUrl,
+            songId = songId,
+            startMs = startMs,
+        )
     }
 
-    suspend fun syncFromSnapshot() = withContext(Dispatchers.IO) {
+    suspend fun syncFromSnapshot() {
+        SubsonicSyncGate.mutex.withLock { syncFromSnapshotLocked() }
+    }
+
+    internal suspend fun syncFromSnapshotLocked() = withContext(Dispatchers.IO) {
         val db = database ?: return@withContext
-        if (!::prefs.isInitialized || !SubsonicConfig.isConfigured) return@withContext
+        if (!SubsonicConfig.isConfigured) return@withContext
         val server = SubsonicConfig.baseUrl
+        val baselines = db.replayBaselines(server)
         val rows = db.read { sqlite, generation ->
             if (generation <= 0L) return@read emptyList()
             sqlite.rawQuery(
@@ -56,12 +88,12 @@ object SubsonicReplayImport {
             }
         }
         if (rows.isEmpty()) return@withContext
+        val updated = HashMap<String, Int>()
         var imported = false
         for (row in rows.sortedBy { it.played.orEmpty() }) {
             val serverCount = row.playCount.coerceAtLeast(if (row.played != null) 1 else 0)
-            val key = baselineKey(server, row.id)
-            val previous = prefs.getInt(key, 0)
             if (serverCount <= 0) continue
+            val previous = updated[row.id] ?: baselines[row.id] ?: 0
             // Never lower the baseline: the snapshot can lag local scrobbles
             // submitted since it was synced.
             if (serverCount <= previous) continue
@@ -75,7 +107,8 @@ object SubsonicReplayImport {
                 plays = delta,
                 timestampMs = timestamp,
             )
-            prefs.edit().putInt(key, serverCount).apply()
+            updated[row.id] = serverCount
+            db.setReplayBaseline(server, row.id, serverCount)
             imported = true
         }
         if (imported) ListeningStats.flushNow()

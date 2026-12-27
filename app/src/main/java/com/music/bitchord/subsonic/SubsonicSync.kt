@@ -10,14 +10,27 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import com.music.bitchord.data.model.ArtistRef
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+
+/**
+ * Serializes the full-sync generation swap with a delivered scrobble's
+ * snapshot update. Pending rows themselves live outside the snapshot, so sync
+ * does not need to block while they exist; only the transaction that folds an
+ * accepted listen into the current generation has to see a stable snapshot.
+ */
+internal object SubsonicSyncGate {
+    val mutex = Mutex()
+}
 
 data class SyncProgress(
     val running: Boolean = false,
@@ -40,6 +53,14 @@ object SubsonicSync {
     private val _progress = MutableStateFlow(SyncProgress())
     val progress: StateFlow<SyncProgress> = _progress.asStateFlow()
 
+    private val _localPlayRevision = MutableStateFlow(0L)
+    /** Bumped whenever the pending-play overlay or a confirmed local play changes. */
+    val localPlayRevision: StateFlow<Long> = _localPlayRevision.asStateFlow()
+
+    fun notifyLocalPlayChanged() {
+        _localPlayRevision.update { it + 1L }
+    }
+
     private var job: Job? = null
     private val syncScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private lateinit var database: SubsonicDatabase
@@ -54,44 +75,40 @@ object SubsonicSync {
         val generation = database.nextGeneration()
         val previousSuccessAt = _progress.value.lastSuccessAt.takeIf { it > 0L } ?: database.lastSyncAt()
         job = syncScope.launch {
-            var committed = false
-            try {
-                _progress.value = SyncProgress(running = true, stage = "Preparing")
-                // Deliver pending Subsonic listens before taking the snapshot:
-                // the server then includes them in playCount, and the delivery
-                // success has already raised the replay-import baseline.
-                com.music.bitchord.data.scrobbling.ScrobbleRetry.flush(
-                    resetSubsonicBackoff = true,
-                )
-                database.stageStart(generation)
-                syncInto(generation)
-                database.commitGeneration(generation, SubsonicConfig.baseUrl)
-                committed = true
-                runCatching { SubsonicReplayImport.syncFromSnapshot() }
-                _progress.value = SyncProgress(
-                    running = false,
-                    stage = "Done",
-                    lastSuccessAt = System.currentTimeMillis(),
-                )
-                onFinished(true)
-            } catch (e: CancellationException) {
-                _progress.value = SyncProgress(
-                    running = false,
-                    stage = "Cancelled",
-                    lastSuccessAt = previousSuccessAt,
-                )
-                onFinished(false)
-                throw e
-            } catch (e: Throwable) {
-                _progress.value = SyncProgress(
-                    running = false,
-                    stage = "Failed",
-                    error = e.message ?: e.javaClass.simpleName,
-                    lastSuccessAt = previousSuccessAt,
-                )
-                onFinished(false)
-            } finally {
-                if (!committed) runCatching { database.abortGeneration(generation) }
+            SubsonicSyncGate.mutex.withLock {
+                var committed = false
+                try {
+                    _progress.value = SyncProgress(running = true, stage = "Preparing")
+                    database.stageStart(generation)
+                    syncInto(generation)
+                    database.commitGeneration(generation, SubsonicConfig.baseUrl)
+                    committed = true
+                    runCatching { SubsonicReplayImport.syncFromSnapshotLocked() }
+                    _progress.value = SyncProgress(
+                        running = false,
+                        stage = "Done",
+                        lastSuccessAt = System.currentTimeMillis(),
+                    )
+                    onFinished(true)
+                } catch (e: CancellationException) {
+                    _progress.value = SyncProgress(
+                        running = false,
+                        stage = "Cancelled",
+                        lastSuccessAt = previousSuccessAt,
+                    )
+                    onFinished(false)
+                    throw e
+                } catch (e: Throwable) {
+                    _progress.value = SyncProgress(
+                        running = false,
+                        stage = "Failed",
+                        error = e.message ?: e.javaClass.simpleName,
+                        lastSuccessAt = previousSuccessAt,
+                    )
+                    onFinished(false)
+                } finally {
+                    if (!committed) runCatching { database.abortGeneration(generation) }
+                }
             }
         }
     }
@@ -104,16 +121,8 @@ object SubsonicSync {
     fun clearSnapshot() {
         if (!::database.isInitialized) return
         runCatching { database.clearSnapshot() }
+        notifyLocalPlayChanged()
         _progress.value = SyncProgress()
-    }
-
-    /** Records a local play so recently-played/history reflects it immediately. */
-    fun markPlayed(songId: String, timestampMs: Long = System.currentTimeMillis()) {
-        if (!::database.isInitialized || songId.isBlank()) return
-        if (!SubsonicConfig.isConfigured || database.snapshotServer() != SubsonicConfig.baseUrl) return
-        runCatching {
-            database.markPlayed(songId, java.time.Instant.ofEpochMilli(timestampMs).toString())
-        }
     }
 
     private suspend fun syncInto(generation: Long) {

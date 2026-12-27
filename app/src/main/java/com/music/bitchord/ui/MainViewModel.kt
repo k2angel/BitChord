@@ -1697,6 +1697,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             PlaybackTracker.registeredPlays.drop(1).collect { homeStale = true }
         }
         viewModelScope.launch {
+            com.music.bitchord.subsonic.SubsonicSync.localPlayRevision.drop(1).collect {
+                homeStale = true
+                libraryStale = true
+            }
+        }
+        viewModelScope.launch {
             BoundedContextRequests.snapshot.collect { snapshot ->
                 snapshot?.let(::applyBoundedContextSnapshot)
             }

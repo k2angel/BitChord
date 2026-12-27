@@ -21,6 +21,8 @@ Three independent toggles in the main settings:
 `AppSettings.offlineMode` is the OR of these. It controls which library views are shown
 (downloaded albums/songs) and disables read-ahead prefetching; scrobble submission is
 governed by the configured server and actual delivery result, not by this filter.
+Pending scrobbles in SQLite also supply the local play-count/played overlay used by the
+snapshot views, independently of offline mode.
 
 ### Filtering
 `SubsonicBackendImpl` consults `AppSettings.offlineMode` and limits the following to

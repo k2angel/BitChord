@@ -16,6 +16,9 @@ import com.music.bitchord.subsonic.SubsonicApi
 import com.music.bitchord.subsonic.SubsonicConfig
 import com.music.bitchord.subsonic.SubsonicException
 import com.music.bitchord.subsonic.SubsonicReplayImport
+import com.music.bitchord.subsonic.SubsonicScrobbles
+import com.music.bitchord.subsonic.SubsonicSync
+import com.music.bitchord.subsonic.SubsonicSyncGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +61,9 @@ object ScrobbleRetry {
 
     /** Serializes drains so concurrent flushes cannot submit the same row twice. */
     private val flushMutex = Mutex()
+
+    @Volatile
+    private var legacySubsonicMigrated = false
 
     @Volatile
     private var appContext: Context? = null
@@ -232,29 +238,15 @@ object ScrobbleRetry {
     /** Queues one OpenSubsonic listen and starts delivery. */
     suspend fun submitSubsonic(songId: String, startMs: Long) {
         val account = subsonicAccount()
-        val box = requireOutbox()
-        if (songId.isBlank() || startMs <= 0L || account.isBlank() || box == null) return
+        if (songId.isBlank() || startMs <= 0L || account.isBlank()) return
         val queued =
             withContext(Dispatchers.IO) {
-                box.enqueue(
-                    PendingScrobble(
-                        provider = ScrobbleProvider.SUBSONIC,
-                        account = account,
-                        artist = "",
-                        track = "",
-                        songId = songId,
-                        timestampSeconds = startMs / 1000L,
-                        listenedAtSeconds = startMs / 1000L,
-                        startMs = startMs,
-                        endMs = startMs,
-                    ),
-                )
+                SubsonicScrobbles.enqueue(songId, startMs, account)
             }
-        if (queued) {
-            flushAsync(resetSubsonicBackoff = true)
-        } else {
-            scheduleRetry()
-        }
+        if (queued) SubsonicSync.notifyLocalPlayChanged()
+        // A duplicate callback can still be followed by a pending row that
+        // needs a delivery retry, so always start a pass.
+        flushAsync(resetSubsonicBackoff = true)
     }
 
     /** Starts a delivery pass without blocking the caller. */
@@ -276,10 +268,8 @@ object ScrobbleRetry {
      */
     suspend fun flush(resetSubsonicBackoff: Boolean = false) {
         flushMutex.withLock {
-            val box = requireOutbox() ?: return@withLock
-            if (resetSubsonicBackoff) {
-                withContext(Dispatchers.IO) { box.retryProviderNow(ScrobbleProvider.SUBSONIC) }
-            }
+            val box = requireOutbox()
+            if (box != null) migrateLegacySubsonic(box)
             val scrobblingAvailable = AppSettings.scrobblingAvailable
             val lastFm =
                 if (scrobblingAvailable && AppSettings.lastfmScrobbleEnabled.value) lastFmAccount() else ""
@@ -287,33 +277,159 @@ object ScrobbleRetry {
                 if (scrobblingAvailable && AppSettings.listenBrainzEnabled.value) listenBrainzAccount() else ""
             val resonance =
                 if (scrobblingAvailable && AppSettings.resonanceEnabled.value) resonanceAccount() else ""
-            val subsonic = if (SubsonicConfig.isConfigured) subsonicAccount() else ""
             val accounts =
                 buildSet {
                     if (lastFm.isNotBlank()) add(lastFm)
                     if (listenBrainz.isNotBlank()) add(listenBrainz)
                     if (resonance.isNotBlank()) add(resonance)
-                    if (subsonic.isNotBlank()) add(subsonic)
                 }
 
-            // Leftovers from a replaced credential or a sign-out that raced the
-            // cleanup: not deliverable, and not something to keep on disk.
-            withContext(Dispatchers.IO) { box.retainAccounts(accounts) }
-            if (accounts.isEmpty()) return@withLock
-
-            val result =
-                box.drain(accounts) { event ->
-                    deliver(event)
+            var externalRemaining = 0
+            if (box != null) {
+                // Leftovers from a replaced credential or a sign-out that raced
+                // the cleanup: not deliverable, and not something to keep on disk.
+                withContext(Dispatchers.IO) { box.retainAccounts(accounts) }
+                if (accounts.isNotEmpty()) {
+                    val result =
+                        box.drain(accounts) { event ->
+                            deliver(event)
+                        }
+                    if (result.sent > 0 || result.dropped > 0) {
+                        Log.d(
+                            TAG,
+                            "scrobble drain: sent=${result.sent} dropped=${result.dropped} retrying=${result.retrying}",
+                        )
+                    }
+                    externalRemaining = result.remaining
                 }
-            if (result.sent > 0 || result.dropped > 0) {
-                Log.d(TAG, "scrobble drain: sent=${result.sent} dropped=${result.dropped} retrying=${result.retrying}")
             }
-            if (result.remaining > 0) scheduleRetry()
+
+            val subsonicRemaining =
+                if (SubsonicConfig.isConfigured) {
+                    val account = subsonicAccount()
+                    if (account.isBlank()) {
+                        val removed = SubsonicScrobbles.discardForeign("")
+                        if (removed > 0) SubsonicSync.notifyLocalPlayChanged()
+                    } else {
+                        drainSubsonic(account, resetSubsonicBackoff)
+                    }
+                } else {
+                    // No configured server owns queued Subsonic plays anymore.
+                    if (SubsonicScrobbles.pendingCount() > 0) {
+                        SubsonicScrobbles.clearAll()
+                        SubsonicSync.notifyLocalPlayChanged()
+                    }
+                    0
+                }
+
+            if (externalRemaining > 0 || subsonicRemaining > 0) scheduleRetry()
         }
     }
 
+    /** Moves the old JSON-backed Subsonic rows into the SQLite queue once. */
+    private suspend fun migrateLegacySubsonic(box: ScrobbleOutbox) {
+        if (legacySubsonicMigrated) return
+        val legacy = box.snapshot().filter { it.provider == ScrobbleProvider.SUBSONIC }
+        if (legacy.isNotEmpty()) {
+            val account = subsonicAccount()
+            var moved = false
+            withContext(Dispatchers.IO) {
+                legacy.forEach { event ->
+                    if (event.account == account && event.songId.isNotBlank() && event.startMs > 0L) {
+                        if (SubsonicScrobbles.enqueue(event.songId, event.startMs, event.account)) {
+                            moved = true
+                        }
+                    }
+                }
+                box.clearProvider(ScrobbleProvider.SUBSONIC)
+            }
+            if (moved) SubsonicSync.notifyLocalPlayChanged()
+        }
+        legacySubsonicMigrated = true
+    }
+
+    /**
+     * Delivers due rows from the SQLite pending queue. One transient failure
+     * stops the pass because the whole server is usually unreachable; a
+     * permanent rejection drops only that row.
+     */
+    private suspend fun drainSubsonic(account: String, resetBackoff: Boolean): Int {
+        if (resetBackoff) {
+            withContext(Dispatchers.IO) { SubsonicScrobbles.resetBackoff(account) }
+        }
+        val foreignRemoved =
+            withContext(Dispatchers.IO) { SubsonicScrobbles.discardForeign(account) }
+        if (foreignRemoved > 0) SubsonicSync.notifyLocalPlayChanged()
+        val due = SubsonicScrobbles.due(account, System.currentTimeMillis())
+        var sent = 0
+        var dropped = 0
+        for (play in due) {
+            val outcome =
+                SubsonicSyncGate.mutex.withLock {
+                    try {
+                        SubsonicApi.scrobble(play.songId, play.startMs, submission = true)
+                        val completed =
+                            SubsonicReplayImport.completeLocalScrobble(
+                                songId = play.songId,
+                                startMs = play.startMs,
+                                account = play.account,
+                            )
+                        if (completed) ScrobbleDelivery.Sent
+                        else ScrobbleDelivery.Permanent("already handled")
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (failure: SubsonicException) {
+                        classifySubsonic(failure)
+                    } catch (failure: IOException) {
+                        ScrobbleDelivery.Transient(
+                            failure.message ?: failure::class.java.simpleName,
+                        )
+                    } catch (failure: Throwable) {
+                        ScrobbleDelivery.Transient(
+                            failure.message ?: failure::class.java.simpleName,
+                        )
+                    }
+                }
+            when (outcome) {
+                ScrobbleDelivery.Sent -> {
+                    sent++
+                    SubsonicSync.notifyLocalPlayChanged()
+                }
+
+                is ScrobbleDelivery.Permanent -> {
+                    withContext(Dispatchers.IO) { SubsonicScrobbles.discard(play) }
+                    dropped++
+                    SubsonicSync.notifyLocalPlayChanged()
+                }
+
+                is ScrobbleDelivery.Transient -> {
+                    val attempts = play.attempts + 1
+                    withContext(Dispatchers.IO) {
+                        SubsonicScrobbles.markTransient(
+                            play = play,
+                            attempts = attempts,
+                            nextAttemptAtMs = System.currentTimeMillis() + subsonicBackoffMs(attempts),
+                            lastError = outcome.reason,
+                        )
+                    }
+                    break
+                }
+            }
+        }
+        if (sent > 0 || dropped > 0) {
+            Log.d(TAG, "subsonic scrobble drain: sent=$sent dropped=$dropped")
+        }
+        return SubsonicScrobbles.pendingCount(account)
+    }
+
+    private fun subsonicBackoffMs(attempts: Int): Long {
+        val shift = (attempts - 1).coerceIn(0, 12)
+        return (30_000L * (1L shl shift)).coerceAtMost(6 * 60 * 60 * 1000L)
+    }
+
     /** Number of listens still waiting, for diagnostics. */
-    fun pendingCount(): Int = requireOutbox()?.pendingCount() ?: 0
+    fun pendingCount(): Int =
+        (requireOutbox()?.pendingCount() ?: 0) + SubsonicScrobbles.pendingCount()
 
     /** Sign-out: the listens belong to the account that just left. */
     fun clearLastFm() {
@@ -330,6 +446,8 @@ object ScrobbleRetry {
 
     fun clearSubsonic() {
         requireOutbox()?.clearProvider(ScrobbleProvider.SUBSONIC)
+        val removed = SubsonicScrobbles.clearAll()
+        if (removed > 0) SubsonicSync.notifyLocalPlayChanged()
     }
 
     fun clearAll() {
@@ -339,6 +457,7 @@ object ScrobbleRetry {
             it.clearProvider(ScrobbleProvider.RESONANCE)
             it.clearProvider(ScrobbleProvider.SUBSONIC)
         }
+        if (SubsonicScrobbles.clearAll() > 0) SubsonicSync.notifyLocalPlayChanged()
     }
 
     private suspend fun deliver(event: PendingScrobble): ScrobbleDelivery =
@@ -401,34 +520,10 @@ object ScrobbleRetry {
                 }
             }
 
-            ScrobbleProvider.SUBSONIC -> {
-                val account = subsonicAccount()
-                if (account.isBlank() || event.account != account || event.songId.isBlank()) {
-                    // Server changed or disconnected between queuing and this
-                    // drain: this row must never be sent to another server.
-                    ScrobbleDelivery.Permanent("server changed")
-                } else {
-                    try {
-                        SubsonicApi.scrobble(event.songId, event.startMs, submission = true)
-                        // A local bookkeeping failure must not make an accepted
-                        // listen look unsent and submit it a second time.
-                        runCatching { SubsonicReplayImport.onLocalScrobble(event.songId) }
-                        ScrobbleDelivery.Sent
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (failure: SubsonicException) {
-                        classifySubsonic(failure)
-                    } catch (failure: IOException) {
-                        ScrobbleDelivery.Transient(
-                            failure.message ?: failure::class.java.simpleName,
-                        )
-                    } catch (failure: Throwable) {
-                        ScrobbleDelivery.Transient(
-                            failure.message ?: failure::class.java.simpleName,
-                        )
-                    }
-                }
-            }
+            ScrobbleProvider.SUBSONIC ->
+                // New Subsonic listens live in the SQLite queue. Legacy JSON
+                // rows are migrated before any drain reaches this branch.
+                ScrobbleDelivery.Permanent("migrated to sqlite queue")
         }
 
     /**

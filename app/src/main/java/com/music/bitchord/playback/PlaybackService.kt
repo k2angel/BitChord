@@ -10028,13 +10028,12 @@ class PlaybackService : MediaLibraryService() {
         subsonicScrobbleMarked = true
         subsonicThresholdJob?.cancel()
         subsonicThresholdJob = null
-        com.music.bitchord.subsonic.SubsonicSync.markPlayed(song.videoId, startMs)
         if (!com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
         val id = song.videoId
-        // Queue first and try immediately. A failed attempt stays in the
-        // durable outbox until the server is reachable again; the local played
-        // state above is already updated either way. offlineMode is not a
-        // submission gate: it only filters the library shown on screen.
+        // The SQLite pending queue supplies the optimistic local play count
+        // and played time until the server accepts the listen. It survives
+        // unreachable servers, pauses and full library syncs; offlineMode is
+        // only the displayed-library filter and is not a submission gate.
         scope.launch(Dispatchers.IO) {
             com.music.bitchord.data.scrobbling.ScrobbleRetry.submitSubsonic(id, startMs)
         }

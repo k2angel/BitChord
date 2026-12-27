@@ -14,11 +14,17 @@
   when the track ends naturally. Pauses do not advance the position, and a track change
   cancels an unmet threshold.
 - Subsonic reports "now playing" when playback starts. Once the played threshold is
-  reached, `SubsonicSync.markPlayed` updates the local DB `played` column and the listen
-  is queued in the durable scrobble outbox and sent with `scrobble(submission=true)`.
-  A failed or unreachable submission stays queued and is retried on app start, network
-  reconnect, before a manual sync and by WorkManager; successful delivery updates
-  `SubsonicReplayImport.onLocalScrobble`.
+  reached, the listen is inserted into the SQLite `subsonic_pending_plays` queue and
+  attempted with `scrobble(submission=true)`. A failed or unreachable submission stays
+  pending and is retried on app start, network reconnect and by WorkManager; successful
+  delivery removes the pending row and folds it into the local snapshot and
+  `SubsonicReplayImport` baseline in one transaction.
+- The pending rows are also the local play-count and last-played overlay: song/album
+  play counts use `server playCount + pending count`, and recently played uses the
+  latest pending start time. A permanent rejection simply drops the pending row, so the
+  optimistic count and played timestamp revert automatically. Full library sync
+  replaces the server snapshot and leaves pending rows untouched, so it need not be
+  blocked while scrobbles are waiting.
 - `AppSettings.offlineMode` is a displayed-library filter (downloaded albums/songs),
   not a scrobble gate: Now Playing and scrobble submission are attempted whenever an
   OpenSubsonic server is configured, and actual send failures are what queue the listen.

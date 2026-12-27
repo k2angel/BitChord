@@ -15,15 +15,18 @@
 ## Importing Subsonic scrobble history
 - `SubsonicReplayImport.kt`
   - Runs `syncFromSnapshot()` at startup and after a successful sync.
-  - Reads `songs.playCount` / `songs.played` from the DB and tracks the imported count
-    per song in SharedPreferences `bitchord_subsonic_replay` (key: `server|songId`).
+  - Reads the server snapshot's `songs.playCount` / `songs.played` (the base table, not
+    the pending-overlay view) and stores the imported count per song in SQLite
+    `subsonic_replay_baseline` (key: `server, songId`). Legacy SharedPreferences values
+    are migrated once on startup.
   - Adds the difference `playCount - baseline` to the month of the `played` timestamp via
     `recordAt`.
-  - On successful local scrobble submission (including a queued Subsonic listen delivered
-    later by `ScrobbleRetry`), `onLocalScrobble(songId)` increments the baseline by 1 to
-    prevent double counting on the next sync.
-  - Pending Subsonic scrobbles are flushed before startup snapshot import and before a
-    manual library sync, so the server snapshot and the baseline stay in step.
+  - On successful scrobble submission (immediate or later retry of a pending SQLite
+    row), the pending row is removed and the baseline, local snapshot play count and
+    local `played` timestamp are updated in one transaction, preventing double counting
+    on the next sync.
+  - Full sync and replay import are serialized with scrobble confirmation, so a
+    delivered listen cannot race the snapshot generation swap.
   - The baseline never decreases (the snapshot may be older than local scrobbles).
   - This is approximate because the server does not expose listen event history: it uses
     play count plus last played timestamp.
@@ -50,4 +53,5 @@
 - `app/src/main/java/com/music/bitchord/data/stats/ListeningStats.kt`
 - `app/src/main/java/com/music/bitchord/subsonic/SubsonicReplayImport.kt`
 - `app/src/main/java/com/music/bitchord/subsonic/SubsonicArtwork.kt`
-- `app/src/main/java/com/music/bitchord/playback/PlaybackService.kt` (scrobble / markPlayed)
+- `app/src/main/java/com/music/bitchord/playback/PlaybackService.kt` (scrobble trigger)
+- `app/src/main/java/com/music/bitchord/subsonic/SubsonicDatabase.kt` (pending queue, effective views, baseline)
