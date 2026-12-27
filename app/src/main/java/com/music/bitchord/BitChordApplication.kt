@@ -116,6 +116,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         com.music.bitchord.subsonic.SubsonicConfig.init(this, authStore)
         Http.cleartextGuard = { url -> com.music.bitchord.subsonic.SubsonicConfig.cleartextAllowed(url) }
         val subsonicDatabase = com.music.bitchord.subsonic.SubsonicDatabase(this)
+        com.music.bitchord.subsonic.SubsonicScrobbles.init(subsonicDatabase)
         com.music.bitchord.subsonic.SubsonicSync.init(subsonicDatabase)
         com.music.bitchord.subsonic.SubsonicReplayImport.init(this, subsonicDatabase)
         com.music.bitchord.subsonic.SubsonicArtwork.init(subsonicDatabase)

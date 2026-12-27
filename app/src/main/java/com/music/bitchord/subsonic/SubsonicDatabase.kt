@@ -71,6 +71,16 @@ data class SubArtistRow(
     val similarArtists: String? = null,
 )
 
+data class PendingSubsonicPlay(
+    val songId: String,
+    val startMs: Long,
+    val account: String,
+    val playedIso: String,
+    val attempts: Int,
+    val nextAttemptAtMs: Long,
+    val lastError: String?,
+)
+
 data class SubPlaylistRow(
     val id: String,
     val name: String,
@@ -135,11 +145,27 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 position INTEGER NOT NULL, songId TEXT NOT NULL,
                 PRIMARY KEY(generation, playlistId, position))""",
         )
+        db.execSQL(
+            """CREATE TABLE subsonic_pending_plays(
+                songId TEXT NOT NULL, startMs INTEGER NOT NULL,
+                account TEXT NOT NULL, playedIso TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                nextAttemptAtMs INTEGER NOT NULL DEFAULT 0,
+                lastError TEXT,
+                PRIMARY KEY(songId, startMs))""",
+        )
+        db.execSQL(
+            """CREATE TABLE subsonic_replay_baseline(
+                server TEXT NOT NULL, songId TEXT NOT NULL, plays INTEGER NOT NULL,
+                PRIMARY KEY(server, songId))""",
+        )
         db.execSQL("CREATE INDEX idx_songs_gen_album ON songs(generation, albumId)")
         db.execSQL("CREATE INDEX idx_songs_gen_artist ON songs(generation, artistId)")
         db.execSQL("CREATE INDEX idx_songs_gen_genre ON songs(generation, genre)")
         db.execSQL("CREATE INDEX idx_albums_gen_artist ON albums(generation, artistId)")
         db.execSQL("CREATE INDEX idx_playlist_songs_gen ON playlist_songs(generation, playlistId, position)")
+        db.execSQL("CREATE INDEX idx_pending_plays_start ON subsonic_pending_plays(startMs)")
+        createEffectiveViews(db)
         db.execSQL("INSERT OR REPLACE INTO meta(key, value) VALUES('active_generation', '0')")
     }
 
@@ -176,6 +202,75 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             // OpenSubsonic getArtistInfo2 similarArtist list, filled next sync.
             db.execSQL("ALTER TABLE artists ADD COLUMN similarArtists TEXT")
         }
+        if (oldVersion < 8) {
+            db.execSQL(
+                """CREATE TABLE subsonic_pending_plays(
+                    songId TEXT NOT NULL, startMs INTEGER NOT NULL,
+                    account TEXT NOT NULL, playedIso TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    nextAttemptAtMs INTEGER NOT NULL DEFAULT 0,
+                    lastError TEXT,
+                    PRIMARY KEY(songId, startMs))""",
+            )
+            db.execSQL(
+                """CREATE TABLE subsonic_replay_baseline(
+                    server TEXT NOT NULL, songId TEXT NOT NULL, plays INTEGER NOT NULL,
+                    PRIMARY KEY(server, songId))""",
+            )
+            db.execSQL("CREATE INDEX idx_pending_plays_start ON subsonic_pending_plays(startMs)")
+            createEffectiveViews(db)
+        }
+    }
+
+    /**
+     * Read-side views that add the pending scrobble queue to the server
+     * snapshot. Keeping this in SQL means every list, sort and detail page
+     * sees the same play count and last-played time without special cases.
+     */
+    private fun createEffectiveViews(db: SQLiteDatabase) {
+        db.execSQL("DROP VIEW IF EXISTS songs_effective")
+        db.execSQL("DROP VIEW IF EXISTS albums_effective")
+        db.execSQL(
+            """CREATE VIEW songs_effective AS
+            SELECT s.generation, s.id, s.title, s.artist, s.artistId,
+                s.album, s.albumId, s.coverArt, s.duration, s.track, s.disc,
+                s.year, s.genre, s.suffix, s.bitRate, s.size, s.contentType,
+                s.musicBrainzId, s.albumMusicBrainzId, s.starred,
+                s.playCount + COALESCE(p.pendingCount, 0) AS playCount,
+                s.created, s.path,
+                CASE
+                    WHEN p.pendingPlayedIso IS NOT NULL
+                        AND COALESCE(julianday(s.played), 0) < julianday(p.pendingPlayedIso)
+                    THEN p.pendingPlayedIso
+                    ELSE s.played
+                END AS played,
+                s.comment, s.artistCredits
+            FROM songs s
+            LEFT JOIN (
+                SELECT p.songId, COUNT(*) AS pendingCount,
+                    (
+                        SELECT p2.playedIso FROM subsonic_pending_plays p2
+                        WHERE p2.songId = p.songId
+                        ORDER BY p2.startMs DESC LIMIT 1
+                    ) AS pendingPlayedIso
+                FROM subsonic_pending_plays p
+                GROUP BY p.songId
+            ) p ON p.songId = s.id""",
+        )
+        db.execSQL(
+            """CREATE VIEW albums_effective AS
+            SELECT a.generation, a.id, a.name, a.artist, a.artistId,
+                a.coverArt, a.musicBrainzId, a.year, a.genre, a.songCount,
+                a.duration, a.created, a.starred, a.releaseDate, a.label,
+                a.releaseTypes,
+                a.playCount + COALESCE((
+                    SELECT COUNT(*) FROM subsonic_pending_plays p
+                    JOIN songs ps ON ps.generation = a.generation AND ps.id = p.songId
+                    WHERE ps.albumId = a.id
+                ), 0) AS playCount,
+                a.artistCredits
+            FROM albums a""",
+        )
     }
 
     /**
@@ -219,6 +314,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             val db = writableDatabase
             db.beginTransaction()
             try {
+                db.execSQL("DELETE FROM subsonic_pending_plays")
                 listOf("playlist_songs", "playlists", "artists", "albums", "songs").forEach { table ->
                     db.delete(table, null, null)
                 }
@@ -238,13 +334,267 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         }
     }
 
-    fun markPlayed(songId: String, playedIso: String) {
-        val gen = activeGeneration()
-        if (gen <= 0L) return
+    // ---- Pending scrobble queue ---------------------------------------------
+
+    fun enqueuePendingPlay(
+        songId: String,
+        startMs: Long,
+        account: String,
+        playedIso: String,
+    ): Boolean {
+        if (songId.isBlank() || startMs <= 0L || account.isBlank()) return false
+        return lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val values =
+                    ContentValues().apply {
+                        put("songId", songId)
+                        put("startMs", startMs)
+                        put("account", account)
+                        put("playedIso", playedIso)
+                        put("attempts", 0)
+                        put("nextAttemptAtMs", 0L)
+                        putNull("lastError")
+                    }
+                val row =
+                    db.insertWithOnConflict(
+                        "subsonic_pending_plays",
+                        null,
+                        values,
+                        SQLiteDatabase.CONFLICT_IGNORE,
+                    )
+                if (row != -1L) {
+                    db.execSQL(
+                        "DELETE FROM subsonic_pending_plays WHERE rowid NOT IN (" +
+                            "SELECT rowid FROM subsonic_pending_plays ORDER BY startMs DESC LIMIT $MAX_PENDING_PLAYS)",
+                    )
+                }
+                db.setTransactionSuccessful()
+                row != -1L
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun pendingPlayCount(account: String? = null): Int =
+        lock.withLock {
+            val db = readableDatabase
+            val sql =
+                if (account.isNullOrBlank()) {
+                    "SELECT COUNT(*) FROM subsonic_pending_plays"
+                } else {
+                    "SELECT COUNT(*) FROM subsonic_pending_plays WHERE account=?"
+                }
+            val args = account?.takeIf { it.isNotBlank() }?.let { arrayOf(it) }
+            db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        }
+
+    fun duePendingPlays(account: String, nowMs: Long): List<PendingSubsonicPlay> =
+        lock.withLock {
+            if (account.isBlank()) return@withLock emptyList()
+            readableDatabase.rawQuery(
+                """SELECT songId, startMs, account, playedIso, attempts, nextAttemptAtMs, lastError
+                FROM subsonic_pending_plays
+                WHERE account=? AND nextAttemptAtMs<=?
+                ORDER BY startMs ASC""",
+                arrayOf(account, nowMs.toString()),
+            ).use { c ->
+                val out = ArrayList<PendingSubsonicPlay>()
+                while (c.moveToNext()) {
+                    out +=
+                        PendingSubsonicPlay(
+                            songId = c.getString(0),
+                            startMs = c.getLong(1),
+                            account = c.getString(2),
+                            playedIso = c.getString(3),
+                            attempts = c.getInt(4),
+                            nextAttemptAtMs = c.getLong(5),
+                            lastError = if (c.isNull(6)) null else c.getString(6),
+                        )
+                }
+                out
+            }
+        }
+
+    fun markPendingPlayTransient(
+        songId: String,
+        startMs: Long,
+        account: String,
+        attempts: Int,
+        nextAttemptAtMs: Long,
+        lastError: String?,
+    ): Boolean =
+        lock.withLock {
+            val values =
+                ContentValues().apply {
+                    put("attempts", attempts)
+                    put("nextAttemptAtMs", nextAttemptAtMs)
+                    if (lastError == null) putNull("lastError") else put("lastError", lastError)
+                }
+            writableDatabase.update(
+                "subsonic_pending_plays",
+                values,
+                "songId=? AND startMs=? AND account=?",
+                arrayOf(songId, startMs.toString(), account),
+            ) > 0
+        }
+
+    fun deletePendingPlay(songId: String, startMs: Long, account: String): Boolean =
+        lock.withLock {
+            writableDatabase.delete(
+                "subsonic_pending_plays",
+                "songId=? AND startMs=? AND account=?",
+                arrayOf(songId, startMs.toString(), account),
+            ) > 0
+        }
+
+    /** Drops rows that do not belong to [account], e.g. after a server switch. */
+    fun discardForeignPendingPlays(account: String): Int =
+        lock.withLock {
+            if (account.isBlank()) {
+                writableDatabase.delete("subsonic_pending_plays", null, null)
+            } else {
+                writableDatabase.delete(
+                    "subsonic_pending_plays",
+                    "account<>?",
+                    arrayOf(account),
+                )
+            }
+        }
+
+    fun clearPendingPlays(): Int =
+        lock.withLock { writableDatabase.delete("subsonic_pending_plays", null, null) }
+
+    fun resetPendingPlayBackoff(account: String): Int =
+        lock.withLock {
+            val values =
+                ContentValues().apply {
+                    put("attempts", 0)
+                    put("nextAttemptAtMs", 0L)
+                    putNull("lastError")
+                }
+            writableDatabase.update(
+                "subsonic_pending_plays",
+                values,
+                "account=? AND (attempts>0 OR nextAttemptAtMs>0 OR lastError IS NOT NULL)",
+                arrayOf(account),
+            )
+        }
+
+    /**
+     * Removes one pending row and folds its listen into the local snapshot and
+     * the Replay import baseline in one transaction. The delete is the
+     * idempotency gate: a duplicate callback finds no row and changes nothing.
+     */
+    fun confirmPendingPlay(
+        account: String,
+        serverUrl: String,
+        songId: String,
+        startMs: Long,
+    ): Boolean =
+        lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                val removed =
+                    db.delete(
+                        "subsonic_pending_plays",
+                        "songId=? AND startMs=? AND account=?",
+                        arrayOf(songId, startMs.toString(), account),
+                    )
+                if (removed <= 0) {
+                    db.setTransactionSuccessful()
+                    return@withLock false
+                }
+                db.execSQL(
+                    "INSERT OR IGNORE INTO subsonic_replay_baseline(server, songId, plays) VALUES(?, ?, 0)",
+                    arrayOf(serverUrl, songId),
+                )
+                db.execSQL(
+                    "UPDATE subsonic_replay_baseline SET plays=plays+1 WHERE server=? AND songId=?",
+                    arrayOf(serverUrl, songId),
+                )
+                val generation = metaValue(db, "active_generation")?.toLongOrNull() ?: 0L
+                val snapshotServer = metaValue(db, "server").orEmpty()
+                if (generation > 0L && snapshotServer == serverUrl) {
+                    val playedIso = java.time.Instant.ofEpochMilli(startMs).toString()
+                    db.execSQL(
+                        """UPDATE songs
+                        SET playCount=COALESCE(playCount,0)+1,
+                            played=CASE
+                                WHEN COALESCE(julianday(played),0)<julianday(?) THEN ?
+                                ELSE played
+                            END
+                        WHERE generation=? AND id=?""",
+                        arrayOf(playedIso, playedIso, generation.toString(), songId),
+                    )
+                    db.execSQL(
+                        """UPDATE albums
+                        SET playCount=COALESCE(playCount,0)+1
+                        WHERE generation=? AND id=(
+                            SELECT albumId FROM songs
+                            WHERE generation=? AND id=? AND albumId IS NOT NULL
+                        )""",
+                        arrayOf(generation.toString(), generation.toString(), songId),
+                    )
+                }
+                db.setTransactionSuccessful()
+                true
+            } finally {
+                db.endTransaction()
+            }
+        }
+
+    private fun metaValue(db: SQLiteDatabase, key: String): String? =
+        db.rawQuery("SELECT value FROM meta WHERE key=?", arrayOf(key)).use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    // ---- Replay import baseline ---------------------------------------------
+
+    fun importLegacyBaselines(entries: List<Triple<String, String, Int>>) {
+        if (entries.isEmpty()) return
+        lock.withLock {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                entries.forEach { (server, songId, plays) ->
+                    if (server.isBlank() || songId.isBlank() || plays <= 0) return@forEach
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO subsonic_replay_baseline(server, songId, plays) VALUES(?, ?, ?)",
+                        arrayOf(server, songId, plays.toString()),
+                    )
+                    db.execSQL(
+                        "UPDATE subsonic_replay_baseline SET plays=MAX(plays, ?) WHERE server=? AND songId=?",
+                        arrayOf(plays.toString(), server, songId),
+                    )
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
+    }
+
+    fun replayBaselines(server: String): Map<String, Int> =
+        lock.withLock {
+            val out = HashMap<String, Int>()
+            readableDatabase.rawQuery(
+                "SELECT songId, plays FROM subsonic_replay_baseline WHERE server=?",
+                arrayOf(server),
+            ).use { c ->
+                while (c.moveToNext()) out[c.getString(0)] = c.getInt(1)
+            }
+            out
+        }
+
+    fun setReplayBaseline(server: String, songId: String, plays: Int) {
         lock.withLock {
             writableDatabase.execSQL(
-                "UPDATE songs SET played=? WHERE generation=? AND id=?",
-                arrayOf(playedIso, gen.toString(), songId),
+                "INSERT OR REPLACE INTO subsonic_replay_baseline(server, songId, plays) VALUES(?, ?, ?)",
+                arrayOf(server, songId, plays.toString()),
             )
         }
     }
@@ -513,7 +863,8 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 7
+        private const val VERSION = 8
+        private const val MAX_PENDING_PLAYS = 500
     }
 }
 

@@ -221,7 +221,7 @@ class SubsonicBackendImpl(
 
     private fun SQLiteDatabase.albumStats(generation: Long): Map<String, AlbumStats> {
         val sql = """SELECT albumId, MAX(played) AS lastPlayed, COALESCE(SUM(playCount), 0) AS plays
-            FROM songs WHERE generation=? AND albumId IS NOT NULL GROUP BY albumId"""
+            FROM songs_effective WHERE generation=? AND albumId IS NOT NULL GROUP BY albumId"""
         return rawQuery(sql, arrayOf(generation.toString())).use { c ->
             val out = HashMap<String, AlbumStats>()
             while (c.moveToNext()) {
@@ -293,7 +293,7 @@ class SubsonicBackendImpl(
         offset: Int = 0,
     ): List<SubSongRow> {
         val sql = buildString {
-            append("SELECT * FROM songs WHERE generation=?")
+            append("SELECT * FROM songs_effective WHERE generation=?")
             if (!where.isNullOrBlank()) append(" AND ($where)")
             append(" ORDER BY ").append(order)
             if (limit > 0) append(" LIMIT ").append(limit).append(" OFFSET ").append(offset)
@@ -316,7 +316,7 @@ class SubsonicBackendImpl(
         offset: Int = 0,
     ): List<SubAlbumRow> {
         val sql = buildString {
-            append("SELECT * FROM albums WHERE generation=?")
+            append("SELECT * FROM albums_effective WHERE generation=?")
             if (!where.isNullOrBlank()) append(" AND ($where)")
             append(" ORDER BY ").append(order)
             if (limit > 0) append(" LIMIT ").append(limit).append(" OFFSET ").append(offset)
@@ -379,7 +379,7 @@ class SubsonicBackendImpl(
     ): List<Pair<Int, SubSongRow>> {
         val sql = """SELECT ps.position AS _entry_position, s.*
             FROM playlist_songs ps
-            JOIN songs s ON s.generation = ps.generation AND s.id = ps.songId
+            JOIN songs_effective s ON s.generation = ps.generation AND s.id = ps.songId
             WHERE ps.generation = ? AND ps.playlistId = ?
             ORDER BY ps.position"""
         return rawQuery(sql, arrayOf(generation.toString(), playlistId)).use { c ->
@@ -489,7 +489,7 @@ class SubsonicBackendImpl(
         if (ids.isEmpty()) return emptyList()
         if (ids.size <= 800) {
             val placeholders = ids.joinToString(",") { "?" }
-            val sql = "SELECT * FROM songs WHERE generation=? AND id IN ($placeholders) ORDER BY $order" +
+            val sql = "SELECT * FROM songs_effective WHERE generation=? AND id IN ($placeholders) ORDER BY $order" +
                 if (limit > 0) " LIMIT $limit" else ""
             return rawQuery(sql, arrayOf(generation.toString()) + ids.toTypedArray()).use { c ->
                 val out = ArrayList<SubSongRow>()
@@ -903,7 +903,7 @@ class SubsonicBackendImpl(
     ): List<SubSongRow> {
         val like = likeArg(query)
         val starClause = if (starredOnly) " AND starred=1" else ""
-        val sql = """SELECT * FROM songs WHERE generation=?$starClause AND (
+        val sql = """SELECT * FROM songs_effective WHERE generation=?$starClause AND (
             title LIKE ? ESCAPE '\' OR artist LIKE ? ESCAPE '\' OR album LIKE ? ESCAPE '\'
         ) ORDER BY
             CASE WHEN title LIKE ? ESCAPE '\' THEN 0 WHEN artist LIKE ? ESCAPE '\' THEN 1 ELSE 2 END,
@@ -921,7 +921,7 @@ class SubsonicBackendImpl(
 
     private fun searchAlbums(db: SQLiteDatabase, gen: Long, query: String, limit: Int, offset: Int): List<SubAlbumRow> {
         val like = likeArg(query)
-        val sql = """SELECT * FROM albums WHERE generation=? AND (
+        val sql = """SELECT * FROM albums_effective WHERE generation=? AND (
             name LIKE ? ESCAPE '\' OR artist LIKE ? ESCAPE '\'
         ) ORDER BY CASE WHEN name LIKE ? ESCAPE '\' THEN 0 ELSE 1 END,
             name COLLATE NOCASE, artist COLLATE NOCASE LIMIT ? OFFSET ?"""
@@ -1804,7 +1804,7 @@ class SubsonicBackendImpl(
         val topSongs = LinkedHashMap<String, SubSongRow>()
         albumIds.chunked(500).forEach { chunk ->
             val placeholders = chunk.joinToString(",") { "?" }
-            val sql = """SELECT * FROM songs WHERE generation=? AND albumId IN ($placeholders)
+            val sql = """SELECT * FROM songs_effective WHERE generation=? AND albumId IN ($placeholders)
                 ORDER BY COALESCE(playCount,0) DESC, title COLLATE NOCASE"""
             db.rawQuery(sql, arrayOf(gen.toString()) + chunk.toTypedArray()).use { c ->
                 while (c.moveToNext()) {
@@ -1876,7 +1876,7 @@ class SubsonicBackendImpl(
                 if (landing) matching.take(6).toList() else matching.toList()
             } else {
                 val limitClause = if (landing) "LIMIT 6" else ""
-                val sql = """SELECT s.* FROM songs s
+                val sql = """SELECT s.* FROM songs_effective s
                     LEFT JOIN albums al ON al.generation = s.generation AND al.id = s.albumId
                     WHERE s.generation = ? AND (
                         s.artistId = ? OR s.artistCredits LIKE ? ESCAPE '\' OR al.artistId = ?
