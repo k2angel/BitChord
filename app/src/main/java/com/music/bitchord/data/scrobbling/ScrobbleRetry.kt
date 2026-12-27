@@ -310,6 +310,7 @@ object ScrobbleRetry {
                     if (account.isBlank()) {
                         val removed = SubsonicScrobbles.discardForeign("")
                         if (removed > 0) SubsonicSync.notifyLocalPlayChanged()
+                        0
                     } else {
                         drainSubsonic(account, resetSubsonicBackoff)
                     }
