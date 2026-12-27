@@ -25,6 +25,7 @@ enum class ScrobbleProvider {
     LASTFM,
     LISTENBRAINZ,
     RESONANCE,
+    SUBSONIC,
 }
 
 /**
@@ -43,6 +44,8 @@ data class PendingScrobble(
     val account: String,
     val artist: String,
     val track: String,
+    /** OpenSubsonic track id; empty for providers that identify a listen by metadata. */
+    val songId: String = "",
     val album: String? = null,
     val durationSeconds: Int? = null,
     /** Last.fm's own idempotency key, and the play's wall-clock start. */
@@ -64,8 +67,15 @@ data class PendingScrobble(
      * the same track played again an hour later must not be swallowed by it.
      */
     val key: String
-        get() = listOf(provider.name, account, artist, track, timestampSeconds.toString())
-            .joinToString("\u0000")
+        get() = listOf(
+            provider.name,
+            account,
+            songId,
+            artist,
+            track,
+            timestampSeconds.toString(),
+            startMs.toString(),
+        ).joinToString("\u0000")
 }
 
 /** What one attempt to deliver a queued listen came to. */
@@ -183,6 +193,32 @@ class ScrobbleOutbox(
     fun clearProvider(provider: ScrobbleProvider): Int = removeWhere { it.provider == provider }
 
     /**
+     * Makes queued rows for [provider] due immediately.
+     *
+     * Called when the app starts, the network returns or a manual sync begins:
+     * an earlier backoff while the server was unreachable must not keep a
+     * recovered connection waiting hours.
+     */
+    fun retryProviderNow(provider: ScrobbleProvider): Int =
+        synchronized(lock) {
+            loadLocked()
+            var changed = 0
+            events =
+                events.map { event ->
+                    if (event.provider == provider &&
+                        (event.nextAttemptAtMs > 0L || event.attempts > 0 || event.lastError != null)
+                    ) {
+                        changed++
+                        event.copy(attempts = 0, nextAttemptAtMs = 0L, lastError = null)
+                    } else {
+                        event
+                    }
+                }.toMutableList()
+            if (changed > 0) persistLocked()
+            changed
+        }
+
+    /**
      * Forgets every listen belonging to an account that is no longer signed in.
      *
      * Called before a drain with the accounts currently configured. Anything
@@ -214,8 +250,14 @@ class ScrobbleOutbox(
         var sent = 0
         var dropped = 0
         var retrying = 0
+        // A Subsonic outage is the server as a whole being unreachable, not
+        // one row: stop trying further Subsonic rows after the first transient
+        // failure so a backlog does not multiply each timeout. Other providers
+        // still get their turn in the same drain.
+        var skipSubsonic = false
 
         for (event in due) {
+            if (skipSubsonic && event.provider == ScrobbleProvider.SUBSONIC) continue
             val outcome =
                 try {
                     send(event)
@@ -241,9 +283,13 @@ class ScrobbleOutbox(
 
                     is ScrobbleDelivery.Transient -> {
                         val attempts = events[index].attempts + 1
-                        if (attempts >= maxAttempts) {
+                        if (attempts >= maxAttempts &&
+                            event.provider != ScrobbleProvider.SUBSONIC
+                        ) {
                             // Out of attempts. Keeping it would grow the queue
                             // forever on a service that is never coming back.
+                            // Subsonic keeps waiting for its server instead,
+                            // bounded by the queue's capacity.
                             events.removeAt(index)
                             dropped++
                         } else {
@@ -256,6 +302,7 @@ class ScrobbleOutbox(
                                 )
                             retrying++
                         }
+                        if (event.provider == ScrobbleProvider.SUBSONIC) skipSubsonic = true
                     }
                 }
             }

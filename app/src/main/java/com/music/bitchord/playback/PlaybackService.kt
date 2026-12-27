@@ -9935,11 +9935,11 @@ class PlaybackService : MediaLibraryService() {
         subsonicScrobbleSong = song
         subsonicScrobbleStartMs = startMs
         subsonicScrobbleMarked = false
-        if (!AppSettings.offlineMode.value) {
-            subsonicScrobbleJob = scope.launch(Dispatchers.IO) {
-                runCatching {
-                    com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = false)
-                }
+        // Now Playing is ephemeral: try regardless of offline mode, which is
+        // only the displayed-library filter. An unreachable server drops it.
+        subsonicScrobbleJob = scope.launch(Dispatchers.IO) {
+            runCatching {
+                com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = false)
             }
         }
         maybeUpdateSubsonicThreshold(
@@ -10029,15 +10029,14 @@ class PlaybackService : MediaLibraryService() {
         subsonicThresholdJob?.cancel()
         subsonicThresholdJob = null
         com.music.bitchord.subsonic.SubsonicSync.markPlayed(song.videoId, startMs)
-        if (AppSettings.offlineMode.value || !com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
+        if (!com.music.bitchord.subsonic.SubsonicConfig.isConfigured) return
         val id = song.videoId
+        // Queue first and try immediately. A failed attempt stays in the
+        // durable outbox until the server is reachable again; the local played
+        // state above is already updated either way. offlineMode is not a
+        // submission gate: it only filters the library shown on screen.
         scope.launch(Dispatchers.IO) {
-            val submitted = runCatching {
-                com.music.bitchord.subsonic.SubsonicApi.scrobble(id, startMs, submission = true)
-            }.isSuccess
-            if (submitted) {
-                com.music.bitchord.subsonic.SubsonicReplayImport.onLocalScrobble(id)
-            }
+            com.music.bitchord.data.scrobbling.ScrobbleRetry.submitSubsonic(id, startMs)
         }
     }
 

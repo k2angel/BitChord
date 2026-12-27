@@ -1597,7 +1597,13 @@ object AppSettings {
         runCatching {
             manager.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = refresh()
+                    override fun onAvailable(network: Network) {
+                        refresh()
+                        // Give a recovered connection a chance to deliver the
+                        // backlog immediately instead of waiting out backoff.
+                        ScrobbleRetry.flushAsync(resetSubsonicBackoff = true)
+                    }
+
                     override fun onLost(network: Network) = refresh()
                     override fun onCapabilitiesChanged(
                         network: Network,

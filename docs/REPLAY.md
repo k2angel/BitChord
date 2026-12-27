@@ -19,8 +19,11 @@
     per song in SharedPreferences `bitchord_subsonic_replay` (key: `server|songId`).
   - Adds the difference `playCount - baseline` to the month of the `played` timestamp via
     `recordAt`.
-  - On successful local scrobble submission, `onLocalScrobble(songId)` increments the
-    baseline by 1 to prevent double counting on the next sync.
+  - On successful local scrobble submission (including a queued Subsonic listen delivered
+    later by `ScrobbleRetry`), `onLocalScrobble(songId)` increments the baseline by 1 to
+    prevent double counting on the next sync.
+  - Pending Subsonic scrobbles are flushed before startup snapshot import and before a
+    manual library sync, so the server snapshot and the baseline stay in step.
   - The baseline never decreases (the snapshot may be older than local scrobbles).
   - This is approximate because the server does not expose listen event history: it uses
     play count plus last played timestamp.

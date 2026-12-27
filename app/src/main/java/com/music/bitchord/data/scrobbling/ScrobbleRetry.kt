@@ -12,10 +12,17 @@ import androidx.work.WorkerParameters
 import com.music.bitchord.data.DebugLog as Log
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.subsonic.SubsonicApi
+import com.music.bitchord.subsonic.SubsonicConfig
+import com.music.bitchord.subsonic.SubsonicException
+import com.music.bitchord.subsonic.SubsonicReplayImport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -48,6 +55,9 @@ object ScrobbleRetry {
 
     @Volatile
     private var outbox: ScrobbleOutbox? = null
+
+    /** Serializes drains so concurrent flushes cannot submit the same row twice. */
+    private val flushMutex = Mutex()
 
     @Volatile
     private var appContext: Context? = null
@@ -97,6 +107,22 @@ object ScrobbleRetry {
         val apiKey = AppSettings.resonanceApiKey.value
         if (server.isEmpty() || username.isEmpty() || apiKey.isBlank()) return ""
         return "resonance:${ScrobbleOutbox.fingerprint("$server\u0000$username\u0000$apiKey")}"
+    }
+
+    /**
+     * Identity of the configured OpenSubsonic server/account.
+     *
+     * The fallback address is deliberately not part of it: switching between
+     * LAN and WAN routes reaches the same server and must keep its backlog.
+     * The credential only enters the hash, never the stored account string.
+     */
+    fun subsonicAccount(): String {
+        if (!SubsonicConfig.isConfigured) return ""
+        val base = SubsonicConfig.baseUrl.trim().trimEnd('/')
+        if (base.isEmpty()) return ""
+        val identity =
+            "$base\u0000${SubsonicConfig.username.trim()}\u0000${SubsonicConfig.mode.name}\u0000${SubsonicConfig.secret}"
+        return "subsonic:${ScrobbleOutbox.fingerprint(identity)}"
     }
 
     /**
@@ -203,9 +229,37 @@ object ScrobbleRetry {
         if (queued) flushAsync() else scheduleRetry()
     }
 
+    /** Queues one OpenSubsonic listen and starts delivery. */
+    suspend fun submitSubsonic(songId: String, startMs: Long) {
+        val account = subsonicAccount()
+        val box = requireOutbox()
+        if (songId.isBlank() || startMs <= 0L || account.isBlank() || box == null) return
+        val queued =
+            withContext(Dispatchers.IO) {
+                box.enqueue(
+                    PendingScrobble(
+                        provider = ScrobbleProvider.SUBSONIC,
+                        account = account,
+                        artist = "",
+                        track = "",
+                        songId = songId,
+                        timestampSeconds = startMs / 1000L,
+                        listenedAtSeconds = startMs / 1000L,
+                        startMs = startMs,
+                        endMs = startMs,
+                    ),
+                )
+            }
+        if (queued) {
+            flushAsync(resetSubsonicBackoff = true)
+        } else {
+            scheduleRetry()
+        }
+    }
+
     /** Starts a delivery pass without blocking the caller. */
-    fun flushAsync() {
-        scope.launch { flush() }
+    fun flushAsync(resetSubsonicBackoff: Boolean = false) {
+        scope.launch { flush(resetSubsonicBackoff) }
     }
 
     /**
@@ -214,36 +268,48 @@ object ScrobbleRetry {
      * Reads the accounts at call time rather than caching them: the user may
      * have switched or signed out since the queue was written, and a listen
      * must never be submitted under an account it does not belong to.
+     *
+     * [resetSubsonicBackoff] is used on app start, network reconnect and
+     * before a manual sync: an earlier failed attempt while the server was
+     * unreachable must not hold those listens behind hours of backoff once
+     * there is a chance to deliver them.
      */
-    suspend fun flush() {
-        val box = requireOutbox() ?: return
-        val scrobblingAvailable = AppSettings.scrobblingAvailable
-        val lastFm =
-            if (scrobblingAvailable && AppSettings.lastfmScrobbleEnabled.value) lastFmAccount() else ""
-        val listenBrainz =
-            if (scrobblingAvailable && AppSettings.listenBrainzEnabled.value) listenBrainzAccount() else ""
-        val resonance =
-            if (scrobblingAvailable && AppSettings.resonanceEnabled.value) resonanceAccount() else ""
-        val accounts =
-            buildSet {
-                if (lastFm.isNotBlank()) add(lastFm)
-                if (listenBrainz.isNotBlank()) add(listenBrainz)
-                if (resonance.isNotBlank()) add(resonance)
+    suspend fun flush(resetSubsonicBackoff: Boolean = false) {
+        flushMutex.withLock {
+            val box = requireOutbox() ?: return@withLock
+            if (resetSubsonicBackoff) {
+                withContext(Dispatchers.IO) { box.retryProviderNow(ScrobbleProvider.SUBSONIC) }
             }
+            val scrobblingAvailable = AppSettings.scrobblingAvailable
+            val lastFm =
+                if (scrobblingAvailable && AppSettings.lastfmScrobbleEnabled.value) lastFmAccount() else ""
+            val listenBrainz =
+                if (scrobblingAvailable && AppSettings.listenBrainzEnabled.value) listenBrainzAccount() else ""
+            val resonance =
+                if (scrobblingAvailable && AppSettings.resonanceEnabled.value) resonanceAccount() else ""
+            val subsonic = if (SubsonicConfig.isConfigured) subsonicAccount() else ""
+            val accounts =
+                buildSet {
+                    if (lastFm.isNotBlank()) add(lastFm)
+                    if (listenBrainz.isNotBlank()) add(listenBrainz)
+                    if (resonance.isNotBlank()) add(resonance)
+                    if (subsonic.isNotBlank()) add(subsonic)
+                }
 
-        // Leftovers from a replaced credential or a sign-out that raced the
-        // cleanup: not deliverable, and not something to keep on disk.
-        withContext(Dispatchers.IO) { box.retainAccounts(accounts) }
-        if (accounts.isEmpty()) return
+            // Leftovers from a replaced credential or a sign-out that raced the
+            // cleanup: not deliverable, and not something to keep on disk.
+            withContext(Dispatchers.IO) { box.retainAccounts(accounts) }
+            if (accounts.isEmpty()) return@withLock
 
-        val result =
-            box.drain(accounts) { event ->
-                deliver(event)
+            val result =
+                box.drain(accounts) { event ->
+                    deliver(event)
+                }
+            if (result.sent > 0 || result.dropped > 0) {
+                Log.d(TAG, "scrobble drain: sent=${result.sent} dropped=${result.dropped} retrying=${result.retrying}")
             }
-        if (result.sent > 0 || result.dropped > 0) {
-            Log.d(TAG, "scrobble drain: sent=${result.sent} dropped=${result.dropped} retrying=${result.retrying}")
+            if (result.remaining > 0) scheduleRetry()
         }
-        if (result.remaining > 0) scheduleRetry()
     }
 
     /** Number of listens still waiting, for diagnostics. */
@@ -262,11 +328,16 @@ object ScrobbleRetry {
         requireOutbox()?.clearProvider(ScrobbleProvider.RESONANCE)
     }
 
+    fun clearSubsonic() {
+        requireOutbox()?.clearProvider(ScrobbleProvider.SUBSONIC)
+    }
+
     fun clearAll() {
         requireOutbox()?.let {
             it.clearProvider(ScrobbleProvider.LASTFM)
             it.clearProvider(ScrobbleProvider.LISTENBRAINZ)
             it.clearProvider(ScrobbleProvider.RESONANCE)
+            it.clearProvider(ScrobbleProvider.SUBSONIC)
         }
     }
 
@@ -327,6 +398,35 @@ object ScrobbleRetry {
                             listenedAtSeconds = event.listenedAtSeconds,
                         )
                     classifyResonance(code)
+                }
+            }
+
+            ScrobbleProvider.SUBSONIC -> {
+                val account = subsonicAccount()
+                if (account.isBlank() || event.account != account || event.songId.isBlank()) {
+                    // Server changed or disconnected between queuing and this
+                    // drain: this row must never be sent to another server.
+                    ScrobbleDelivery.Permanent("server changed")
+                } else {
+                    try {
+                        SubsonicApi.scrobble(event.songId, event.startMs, submission = true)
+                        // A local bookkeeping failure must not make an accepted
+                        // listen look unsent and submit it a second time.
+                        runCatching { SubsonicReplayImport.onLocalScrobble(event.songId) }
+                        ScrobbleDelivery.Sent
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (failure: SubsonicException) {
+                        classifySubsonic(failure)
+                    } catch (failure: IOException) {
+                        ScrobbleDelivery.Transient(
+                            failure.message ?: failure::class.java.simpleName,
+                        )
+                    } catch (failure: Throwable) {
+                        ScrobbleDelivery.Transient(
+                            failure.message ?: failure::class.java.simpleName,
+                        )
+                    }
                 }
             }
         }
@@ -391,6 +491,32 @@ object ScrobbleRetry {
             else -> ScrobbleDelivery.Transient("HTTP $code")
         }
 
+    /**
+     * Turns an OpenSubsonic failure into a retry decision.
+     *
+     * Transport errors and server-side failures are worth retrying; bad
+     * credentials, an unsupported client/server version and a missing track
+     * will not fix themselves by trying again.
+     */
+    internal fun classifySubsonic(failure: SubsonicException): ScrobbleDelivery {
+        val reason = failure.message ?: "Subsonic error"
+        failure.httpStatus?.let { status ->
+            return when {
+                status in 200..299 -> ScrobbleDelivery.Sent
+                status == 408 || status == 429 || status in 500..599 ->
+                    ScrobbleDelivery.Transient(reason)
+                status in 400..499 -> ScrobbleDelivery.Permanent(reason)
+                else -> ScrobbleDelivery.Transient(reason)
+            }
+        }
+        return when (failure.code) {
+            // Generic missing-parameter/client/server/auth/trial/not-found
+            // errors: the same request cannot succeed by retrying unchanged.
+            10, 20, 30, 40, 41, 50, 60, 70 -> ScrobbleDelivery.Permanent(reason)
+            else -> ScrobbleDelivery.Transient(reason)
+        }
+    }
+
     private fun scheduleRetry() {
         val context = appContext ?: return
         val request =
@@ -446,7 +572,7 @@ class ScrobbleRetryWorker(
     override suspend fun doWork(): Result {
         ScrobbleRetry.install(applicationContext)
         return try {
-            ScrobbleRetry.flush()
+            ScrobbleRetry.flush(resetSubsonicBackoff = true)
             if (ScrobbleRetry.pendingCount() > 0) Result.retry() else Result.success()
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             throw cancellation

@@ -14,9 +14,14 @@
   when the track ends naturally. Pauses do not advance the position, and a track change
   cancels an unmet threshold.
 - Subsonic reports "now playing" when playback starts. Once the played threshold is
-  reached, `SubsonicSync.markPlayed` updates the local DB `played` column and
-  `scrobble(submission=true)` submits the listen. In offline mode the local played state
-  is still updated, while network submission is skipped.
+  reached, `SubsonicSync.markPlayed` updates the local DB `played` column and the listen
+  is queued in the durable scrobble outbox and sent with `scrobble(submission=true)`.
+  A failed or unreachable submission stays queued and is retried on app start, network
+  reconnect, before a manual sync and by WorkManager; successful delivery updates
+  `SubsonicReplayImport.onLocalScrobble`.
+- `AppSettings.offlineMode` is a displayed-library filter (downloaded albums/songs),
+  not a scrobble gate: Now Playing and scrobble submission are attempted whenever an
+  OpenSubsonic server is configured, and actual send failures are what queue the listen.
 - In offline mode `prefetchAround` is disabled.
 
 ## Downloads

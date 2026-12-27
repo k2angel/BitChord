@@ -57,6 +57,12 @@ object SubsonicSync {
             var committed = false
             try {
                 _progress.value = SyncProgress(running = true, stage = "Preparing")
+                // Deliver pending Subsonic listens before taking the snapshot:
+                // the server then includes them in playCount, and the delivery
+                // success has already raised the replay-import baseline.
+                com.music.bitchord.data.scrobbling.ScrobbleRetry.flush(
+                    resetSubsonicBackoff = true,
+                )
                 database.stageStart(generation)
                 syncInto(generation)
                 database.commitGeneration(generation, SubsonicConfig.baseUrl)

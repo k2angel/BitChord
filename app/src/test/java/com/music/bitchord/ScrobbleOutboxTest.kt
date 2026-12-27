@@ -40,17 +40,35 @@ class ScrobbleOutboxTest {
         provider: ScrobbleProvider = ScrobbleProvider.LASTFM,
         account: String = "lastfm:alice",
         timestamp: Long = 1_700_000_000L,
+        songId: String = "",
     ) = PendingScrobble(
         provider = provider,
         account = account,
         artist = "Artist",
         track = track,
+        songId = songId,
         album = "Album",
         durationSeconds = 210,
         timestampSeconds = timestamp,
         listenedAtSeconds = timestamp,
         startMs = timestamp * 1000L,
         endMs = timestamp * 1000L,
+    )
+
+    private fun subsonicEvent(
+        songId: String = "song-1",
+        startMs: Long = 1_700_000_000_000L,
+        account: String = "subsonic:abc",
+    ) = PendingScrobble(
+        provider = ScrobbleProvider.SUBSONIC,
+        account = account,
+        artist = "",
+        track = "",
+        songId = songId,
+        timestampSeconds = startMs / 1000L,
+        listenedAtSeconds = startMs / 1000L,
+        startMs = startMs,
+        endMs = startMs,
     )
 
     private fun box(
@@ -353,11 +371,101 @@ class ScrobbleOutboxTest {
     }
 
     @Test
+    fun `subsonic song id survives a new instance`() =
+        runTest {
+            val store = FakeStore()
+            box(store).enqueue(subsonicEvent(songId = "song-42", startMs = 4_200L))
+
+            val reopened = box(store)
+
+            assertEquals("song-42", reopened.snapshot().single().songId)
+            assertEquals(4_200L, reopened.snapshot().single().startMs)
+        }
+
+    @Test
     fun `a duplicate callback after a restart is still a duplicate`() =
         runTest {
             val store = FakeStore()
             box(store).enqueue(event())
 
             assertFalse(box(store).enqueue(event()))
+        }
+
+    @Test
+    fun `subsonic transient failures survive the attempt limit`() =
+        runTest {
+            var now = 0L
+            val outbox = box(FakeStore(), now = { now }, maxAttempts = 2)
+            outbox.enqueue(subsonicEvent())
+
+            outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Transient("server down") }
+            now = 1_000L
+            outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Transient("server down") }
+            now = 10_000L
+
+            assertEquals(1, outbox.pendingCount())
+            assertEquals(2, outbox.snapshot().single().attempts)
+
+            val sent = outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Sent }
+            assertEquals(1, sent.sent)
+            assertEquals(0, outbox.pendingCount())
+        }
+
+    @Test
+    fun `subsonic outage stops after one failed row per drain`() =
+        runTest {
+            val outbox = box(FakeStore())
+            outbox.enqueue(subsonicEvent(songId = "song-1", startMs = 1_000L))
+            outbox.enqueue(subsonicEvent(songId = "song-2", startMs = 2_000L))
+            var calls = 0
+
+            val result =
+                outbox.drain(setOf("subsonic:abc")) {
+                    calls++
+                    ScrobbleDelivery.Transient("server down")
+                }
+
+            assertEquals(1, calls)
+            assertEquals(2, outbox.pendingCount())
+            assertEquals(1, result.retrying)
+            assertEquals(listOf(0, 1), outbox.snapshot().map { it.attempts }.sorted())
+        }
+
+    @Test
+    fun `subsonic dedupe includes song id and start time`() =
+        runTest {
+            val outbox = box(FakeStore())
+
+            assertTrue(outbox.enqueue(subsonicEvent(songId = "song-1", startMs = 1_000L)))
+            val duplicate =
+                PendingScrobble(
+                    provider = ScrobbleProvider.SUBSONIC,
+                    account = "subsonic:abc",
+                    artist = "",
+                    track = "",
+                    songId = "song-1",
+                    timestampSeconds = 1L,
+                    listenedAtSeconds = 1L,
+                    startMs = 1_000L,
+                    endMs = 1_000L,
+                )
+            assertFalse(outbox.enqueue(duplicate))
+            assertTrue(outbox.enqueue(subsonicEvent(songId = "song-1", startMs = 2_000L)))
+            assertTrue(outbox.enqueue(subsonicEvent(songId = "song-2", startMs = 1_000L)))
+
+            assertEquals(3, outbox.pendingCount())
+        }
+
+    @Test
+    fun `retrying subsonic now clears backoff for a recovered server`() =
+        runTest {
+            var now = 0L
+            val outbox = box(FakeStore(), now = { now })
+            outbox.enqueue(subsonicEvent())
+            outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Transient("server down") }
+
+            assertEquals(0, outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Sent }.sent)
+            assertEquals(1, outbox.retryProviderNow(ScrobbleProvider.SUBSONIC))
+            assertEquals(1, outbox.drain(setOf("subsonic:abc")) { ScrobbleDelivery.Sent }.sent)
         }
 }

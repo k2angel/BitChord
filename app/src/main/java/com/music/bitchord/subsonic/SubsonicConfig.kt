@@ -63,6 +63,7 @@ object SubsonicConfig {
         secret: String,
         fallbackServerUrl: String = "",
     ) {
+        val previousAccount = com.music.bitchord.data.scrobbling.ScrobbleRetry.subsonicAccount()
         val base = normalizeServerUrl(serverUrl)
         val fallback = normalizeServerUrl(fallbackServerUrl)
         prefs.edit()
@@ -87,6 +88,10 @@ object SubsonicConfig {
         }
         _serverUrl.value = base
         _configured.value = isConfiguredNow()
+        val nextAccount = com.music.bitchord.data.scrobbling.ScrobbleRetry.subsonicAccount()
+        if (previousAccount.isNotEmpty() && previousAccount != nextAccount) {
+            com.music.bitchord.data.scrobbling.ScrobbleRetry.clearSubsonic()
+        }
     }
 
     fun clear() {
@@ -97,6 +102,7 @@ object SubsonicConfig {
         _fallbackServerUrl.value = ""
         _activeBaseUrl.value = ""
         _configured.value = false
+        com.music.bitchord.data.scrobbling.ScrobbleRetry.clearSubsonic()
     }
 
     val baseUrl: String get() = if (::prefs.isInitialized) prefs.getString(KEY_SERVER, "").orEmpty() else ""

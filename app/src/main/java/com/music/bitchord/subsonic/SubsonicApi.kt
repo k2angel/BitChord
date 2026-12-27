@@ -17,7 +17,11 @@ import okhttp3.FormBody
 import okhttp3.Request
 import java.io.IOException
 
-class SubsonicException(message: String, val code: Int? = null) : IOException(message)
+class SubsonicException(
+    message: String,
+    val code: Int? = null,
+    val httpStatus: Int? = null,
+) : IOException(message)
 
 /** Thin OpenSubsonic JSON client. Never logs credentials or request URLs. */
 object SubsonicApi {
@@ -69,7 +73,12 @@ object SubsonicApi {
             Request.Builder().url(url).get().build()
         }
         return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw SubsonicException("Server returned HTTP ${response.code}")
+            if (!response.isSuccessful) {
+                throw SubsonicException(
+                    "Server returned HTTP ${response.code}",
+                    httpStatus = response.code,
+                )
+            }
             val body = response.body?.string().orEmpty()
             val root = runCatching { json.parseToJsonElement(body) as? JsonObject }
                 .getOrNull()

@@ -145,6 +145,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         AppSettings.init(this, authStore)
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
+        ScrobbleRetry.install(this)
         // After AppSettings: fetches Automix's models as soon as Automix is on,
         // rather than waiting for the first song it would mix.
         com.music.bitchord.playback.karaoke.KaraokeDevice.install(this)
@@ -184,8 +185,12 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // PlaybackService because the Replay page reads it from the UI side and
         // both live in this process — one owner, one directory.
         ListeningStats.init(this)
-        // Reflect any already-synced server play history in the local Replay.
+        // Flush any listens queued while the server was unreachable before
+        // reflecting the server's snapshot in the local Replay: a delivered
+        // Subsonic scrobble updates its import baseline first, so the same
+        // listen is not counted twice by the sync below.
         CoroutineScope(Dispatchers.IO).launch {
+            ScrobbleRetry.flush(resetSubsonicBackoff = true)
             com.music.bitchord.subsonic.SubsonicReplayImport.syncFromSnapshot()
         }
         // After AppSettings, whose switch decides whether half of it runs.
