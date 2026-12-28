@@ -43,6 +43,7 @@ import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.stats.ArtistFacts
 import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.subsonic.SubsonicCoverCacheKey
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.download.PlaylistSync
 import androidx.work.Configuration
@@ -291,6 +292,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             // the header is attached per request instead. See WebDavCoilAuth.
             .components {
                 add(WebDavCoilAuth())
+                // Stable cache key for Subsonic covers despite rotating auth
+                // parameters and primary/fallback server switches. See the class.
+                add(SubsonicCoverCacheKey())
                 // A larger YouTube cover than the video has 404s; this
                 // falls back to the size every video has. See the class.
                 add(YouTubeThumbnailFallback())
