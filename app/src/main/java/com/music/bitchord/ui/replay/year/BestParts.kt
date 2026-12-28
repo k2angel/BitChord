@@ -9,6 +9,8 @@ import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.model.durationMillis
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.subsonic.SubsonicConfig
+import com.music.bitchord.subsonic.SubsonicLyrics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -78,6 +80,9 @@ object BestParts {
     // ── The curve ───────────────────────────────────────────────────────────
 
     private suspend fun heatmapFor(song: Song): Heatmap? {
+        // The configured Subsonic server replaces YouTube entirely, so none of
+        // its tracks have a curve — even an id shaped like a video id.
+        if (SubsonicConfig.isConfigured) return null
         // A file on the phone, or a row from an addon, has no YouTube video and
         // so no curve. The listening files keep such tracks under a content
         // URI or an addon key rather than an 11-character video id.
@@ -112,16 +117,23 @@ object BestParts {
      *
      * The same sources and order the player uses, and nothing when synced
      * lyrics are switched off: a source somebody turned off is one this app
-     * doesn't contact, and that holds here too. A file's own embedded lyrics
-     * come first, since they cost nothing.
+     * doesn't contact, and that holds here too. The configured server's lyrics
+     * win when it has them, then a file's own embedded lyrics, since they cost
+     * nothing.
      */
     private suspend fun syncedLines(context: Context, song: Song, durationMs: Long): List<LyricLine>? {
         if (!AppSettings.syncedLyrics.value) return null
         return withTimeoutOrNull(LYRICS_TIMEOUT_MS) {
             try {
-                song.localUri
-                    ?.let { EmbeddedLyrics.forUri(context, it) }
-                    ?.takeIf(EmbeddedLyrics::isSynced)
+                val server = if (SubsonicConfig.isConfigured) {
+                    SubsonicLyrics.lyrics(song.videoId)?.takeIf(EmbeddedLyrics::isSynced)
+                } else {
+                    null
+                }
+                server
+                    ?: song.localUri
+                        ?.let { EmbeddedLyrics.forUri(context, it) }
+                        ?.takeIf(EmbeddedLyrics::isSynced)
                     ?: if (durationMs > 0) {
                         LyricsRepository.lyrics(
                             videoId = song.videoId,
