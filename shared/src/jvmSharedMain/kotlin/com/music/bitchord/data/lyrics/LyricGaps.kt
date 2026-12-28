@@ -59,3 +59,23 @@ internal fun isInstrumentalMark(text: String): Boolean {
 /** Drops a break that follows another one, which would only repeat it. */
 internal fun List<LyricLine>.withoutDoubledGaps(): List<LyricLine> =
     filterIndexed { index, line -> !line.isGap || getOrNull(index - 1)?.isGap != true }
+
+/**
+ * The last pass a source's parsed lines get before they are shown, for sources
+ * that do not go through [LyricsRepository]'s provider filter — notably
+ * OpenSubsonic's structured lyrics:
+ *
+ *  - note-only lines become instrumental breaks;
+ *  - explicit timed gaps are preserved, doubled ones dropped, and a long intro
+ *    gets its own break;
+ *  - an all-gap answer, or an instrumental's "pure music, please enjoy"
+ *    notice, is no lyrics at all so the next source gets a turn.
+ */
+fun List<LyricLine>.normalizeLyrics(): List<LyricLine>? {
+    val marked = map { line ->
+        if (!line.isGap && isInstrumentalMark(line.text)) line.copy(text = "") else line
+    }
+    val normalized = marked.withInstrumentalGaps().withoutDoubledGaps()
+    if (normalized.none { !it.isGap }) return null
+    return normalized.takeUnless(KuGou::isInstrumentalNotice)
+}
