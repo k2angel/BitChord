@@ -31,6 +31,17 @@
   - This is approximate because the server does not expose listen event history: it uses
     play count plus last played timestamp.
 
+## Replay year story audio
+- `YearClipPlayer` plays each card's best-part clip without touching the main queue,
+  history, scrobble state or notification.
+- Clip audio is selected from a local file / verified download first, then the configured
+  OpenSubsonic server's authenticated stream (`SubsonicConfig.streamUrlForNow`) when
+  Subsonic is configured, and otherwise the cached YouTube Opus source. A Subsonic track
+  id is streamed from the server even if it happens to look like a YouTube id.
+- `BestParts` reads `SubsonicLyrics.lyrics` before embedded/external lyrics so the clip
+  starts at the chorus when the server has synced lyrics, and it skips YouTube heatmap
+  lookups while Subsonic is configured.
+
 ## Album artists
 - Replay album rows use the release's album artist, not the track artist of whichever
   track was playing. `ListeningStats.albumArtistResolver` is registered at startup with

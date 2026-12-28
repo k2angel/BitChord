@@ -12,7 +12,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.sources.SourceRegistry
+import com.music.bitchord.download.Downloads
 import com.music.bitchord.playback.AudioCache
+import com.music.bitchord.subsonic.SubsonicConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +32,8 @@ import kotlinx.coroutines.launch
  * The clips must leave no trace. Through the main player they would land in the
  * queue and the history, count towards next year's Replay, scrobble, start
  * Automix analysing them and put each one in the notification. So the clips are
- * read straight off the same cache the lyrics share video cuts its audio from
+ * read straight off a local file, the configured OpenSubsonic server's stream,
+ * or the same cache the lyrics share video cuts its audio from
  * ([AudioCache.opusShareSource]) into two players of their own that nothing else
  * knows about.
  *
@@ -91,15 +95,29 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
     fun clipFor(song: Song, startMs: Long): Clip? {
         val id = song.videoId
         val key = "$id@$startMs"
-        if (id.startsWith("content://") || id.startsWith("file://")) {
-            return Clip(key, startMs) {
-                DefaultMediaSourceFactory(context).createMediaSource(MediaItem.fromUri(Uri.parse(id)))
+        val location = replayClipSource(
+            songId = id,
+            localUri = song.localUri?.takeUnless(Downloads::isMissingLocalFile),
+            savedUri = Downloads.verifiedSavedUri(id),
+            subsonicConfigured = SubsonicConfig.isConfigured,
+            subsonicStreamUrl = SubsonicConfig::streamUrlForNow,
+            isSourceTrack = SourceRegistry.parseTrackKey(id) != null,
+        ) ?: return null
+        return when (location) {
+            is ReplayClipSource.Local -> Clip(key, startMs) {
+                DefaultMediaSourceFactory(context)
+                    .createMediaSource(MediaItem.fromUri(Uri.parse(location.uri)))
             }
-        }
-        if (!BestParts.isYouTubeId(id)) return null
-        val (factory, uri) = AudioCache.opusShareSource(id) ?: return null
-        return Clip(key, startMs) {
-            DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(uri))
+            is ReplayClipSource.Subsonic -> Clip(key, startMs) {
+                DefaultMediaSourceFactory(context)
+                    .createMediaSource(MediaItem.fromUri(Uri.parse(location.url)))
+            }
+            is ReplayClipSource.YouTube -> {
+                val (factory, uri) = AudioCache.opusShareSource(location.videoId) ?: return null
+                Clip(key, startMs) {
+                    DefaultMediaSourceFactory(factory).createMediaSource(MediaItem.fromUri(uri))
+                }
+            }
         }
     }
 
@@ -219,4 +237,36 @@ class YearClipPlayer(private val context: Context, private val scope: CoroutineS
         const val MUTE_FADE_MS = 200L
         const val STEP_MS = 16L
     }
+}
+
+/** Where a Replay year clip's audio comes from. */
+internal sealed interface ReplayClipSource {
+    data class Local(val uri: String) : ReplayClipSource
+    data class Subsonic(val url: String) : ReplayClipSource
+    data class YouTube(val videoId: String) : ReplayClipSource
+}
+
+/**
+ * Picks the audio source for [songId], without touching Android's players.
+ *
+ * A downloaded or local file wins over streaming. When an OpenSubsonic server
+ * is configured it is the catalogue, so every non-local, non-source track is
+ * one of its ids — even when that id happens to look like a YouTube video id.
+ * Only without a server does the YouTube-shaped id mean YouTube.
+ */
+internal fun replayClipSource(
+    songId: String,
+    localUri: String?,
+    savedUri: String?,
+    subsonicConfigured: Boolean,
+    subsonicStreamUrl: (String) -> String,
+    isSourceTrack: Boolean = false,
+): ReplayClipSource? {
+    val local = localUri?.takeIf { it.isNotBlank() }
+        ?: savedUri?.takeIf { it.isNotBlank() }
+        ?: songId.takeIf { it.startsWith("content://") || it.startsWith("file://") }
+    if (local != null) return ReplayClipSource.Local(local)
+    if (isSourceTrack) return null
+    if (subsonicConfigured) return ReplayClipSource.Subsonic(subsonicStreamUrl(songId))
+    return songId.takeIf(BestParts::isYouTubeId)?.let(ReplayClipSource::YouTube)
 }
