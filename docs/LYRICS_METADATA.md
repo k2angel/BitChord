@@ -8,6 +8,10 @@
 `PlaybackService.loadLyricsForCurrentTrack` and `MainViewModel.loadLyrics` both use the
 same priority. Subsonic structured lyrics
 `lyricsList.structuredLyrics[].line[].value/start` are converted to `LyricLine`.
+They then go through the same instrumental pass as other sources: note-only lines
+(`♪`, `♫`, `🎶`) and timed blank lines become instrumental breaks, a long intro gets a
+leading break, and a pure-music notice (such as `纯音乐，请欣赏`) is treated as no lyrics
+so the embedded and external fallbacks can run.
 
 ## Metadata collection
 - From `search3` during sync:
