@@ -1,60 +1,82 @@
 package com.music.bitchord.data
 
 import android.content.Context
+import coil3.SingletonImageLoader
+import com.music.bitchord.data.settings.AppSettings
 import java.io.File
 
 /**
- * Where Coil keeps decoded-artwork bytes on disk.
+ * Where Coil's artwork disk cache lives.
  *
- * Deliberately in `noBackupFilesDir`, not `cacheDir`: the system treats the
- * cache directory as disposable and may empty it whenever storage is tight,
- * which makes every cover disappear and re-download. It is no-backup rather
- * than plain files so a 100MB picture cache is never offered to Auto Backup or
- * device transfer. The same bounded Coil cache and Settings' clear action
- * still own everything inside it.
+ * Off by default the cache stays in `cacheDir`, disposable as before: Android
+ * may reclaim it and a version update clears it. With persistent caching on it
+ * moves to `noBackupFilesDir`, which neither the system cache cleaner nor an
+ * app update touches. It is no-backup rather than `filesDir` so a 100 MB cache
+ * is never offered to Auto Backup or device transfer.
  */
 object ImageCacheStorage {
-    private const val DIR_NAME = "image_cache"
+    internal const val DIR_NAME = "image_cache"
 
-    fun directory(context: Context): File = File(context.noBackupFilesDir, DIR_NAME)
-
-    /** Moves a cache left in the old system-clearable directory to [directory]. */
-    fun migrateLegacy(context: Context) {
-        migrateLegacyImageCache(
-            legacy = File(context.cacheDir, DIR_NAME),
-            target = directory(context),
-        )
+    /** Prepares and returns the directory for the current setting. */
+    fun prepare(context: Context, persistent: Boolean): File = synchronized(this) {
+        prepareDirectories(context.cacheDir, context.noBackupFilesDir, persistent)
     }
 
     /**
-     * Removes both cache locations before Coil opens them, for a startup with
-     * persistent caching switched off. Safe only before the loader is built.
+     * Rebuilds the singleton image loader after the setting changed, moving
+     * the cache between directories and switching new requests to it without
+     * waiting for a process restart.
      */
-    fun clear(context: Context) {
-        File(context.cacheDir, DIR_NAME).deleteRecursively()
-        directory(context).deleteRecursively()
-    }
-}
-
-/**
- * Moves [legacy] into [target] without losing its entries when possible.
- *
- * A rename within app storage is instant and keeps Coil's journal usable. If
- * the target already exists, or a rename/copy cannot finish, only the legacy
- * copy is removed: a fresh cache is preferable to mixing two journals.
- */
-internal fun migrateLegacyImageCache(legacy: File, target: File) {
-    if (!legacy.isDirectory) return
-    if (!target.exists()) {
-        target.parentFile?.mkdirs()
-        if (legacy.renameTo(target)) return
-        target.deleteRecursively()
-        val copied = runCatching { legacy.copyRecursively(target, overwrite = true) }.isSuccess
-        if (copied) {
-            legacy.deleteRecursively()
-            return
+    fun reconfigure(context: Context) {
+        val app = context.applicationContext
+        synchronized(this) {
+            val old = runCatching { SingletonImageLoader.get(app) }.getOrNull()
+            old?.shutdown()
+            // ImageLoader.shutdown() does not close its disk cache; close the
+            // journal before moving the directory underneath it.
+            runCatching { old?.diskCache?.shutdown() }
+            SingletonImageLoader.reset()
+            // newImageLoader() prepares the directory, but doing it here makes
+            // the switch explicit and keeps the order (shutdown -> move -> open).
+            prepare(app, AppSettings.persistentImageCache.value)
+            SingletonImageLoader.get(app)
         }
-        target.deleteRecursively()
     }
-    legacy.deleteRecursively()
+
+    /**
+     * Picks the active directory and moves the cache from the other one when
+     * needed. A rename within app storage keeps every entry; a copy is only a
+     * fallback. Stale duplicates are dropped rather than merged: the image
+     * cache's journal follows its directory and cannot be combined safely.
+     */
+    internal fun prepareDirectories(cacheRoot: File, persistentRoot: File, persistent: Boolean): File {
+        val transientDir = File(cacheRoot, DIR_NAME)
+        val persistentDir = File(persistentRoot, DIR_NAME)
+        val target = if (persistent) persistentDir else transientDir
+        val stale = if (persistent) transientDir else persistentDir
+        if (stale.exists()) {
+            if (!target.exists()) {
+                moveDirectory(stale, target)
+            } else {
+                stale.deleteRecursively()
+            }
+        }
+        if (!target.exists()) target.mkdirs()
+        return target
+    }
+
+    private fun moveDirectory(source: File, target: File) {
+        target.parentFile?.mkdirs()
+        if (source.renameTo(target)) return
+        val copied = runCatching {
+            source.copyRecursively(target, overwrite = true)
+            true
+        }.getOrDefault(false)
+        if (copied) {
+            source.deleteRecursively()
+        } else {
+            target.deleteRecursively()
+            source.deleteRecursively()
+        }
+    }
 }

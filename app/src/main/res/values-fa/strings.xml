@@ -417,8 +417,6 @@
     <string name="song_cache_limit">محدودیت حافظهٔ نهان آهنگ</string>
     <string name="clear_song_cache">پاک کردن حافظهٔ نهان آهنگ</string>
     <string name="clear_song_cache_subtitle">فضای اشغال‌شده توسط فایل‌های صوتی دانلودشده را آزاد می‌کند</string>
-    <string name="keep_image_cache">نگه داشتن حافظهٔ نهان تصویر</string>
-    <string name="keep_image_cache_subtitle">تصاویر جلد آلبوم را در داده‌های برنامه ذخیره می‌کند تا به‌روزرسانی برنامه و پاک‌سازی حافظهٔ نهان سیستم آن‌ها را حذف نکند. خاموش، تصاویر را بدون حافظهٔ نهان دیسک بارگذاری می‌کند</string>
     <string name="clear_image_cache">پاک کردن حافظهٔ نهان تصویر</string>
     <string name="clear_image_cache_subtitle">فضای اشغال‌شده توسط تصاویر جلد آلبوم‌ها را آزاد می‌کند</string>
     <string name="play_next_on_swipe">پخش بعدی با کشیدن</string>

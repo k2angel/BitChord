@@ -249,8 +249,6 @@
     <string name="song_cache_limit">Batas cache lagu</string>
     <string name="clear_song_cache">Bersihkan cache lagu</string>
     <string name="clear_song_cache_subtitle">Membebaskan ruang yang digunakan oleh audio yang diunduh</string>
-    <string name="keep_image_cache">Simpan cache gambar</string>
-    <string name="keep_image_cache_subtitle">Menyimpan sampul album di data aplikasi agar pembaruan aplikasi dan pembersihan cache sistem tidak menghapusnya. Nonaktif memuat gambar tanpa cache disk</string>
     <string name="clear_image_cache">Bersihkan cache gambar</string>
     <string name="clear_image_cache_subtitle">Membebaskan ruang yang digunakan oleh sampul album</string>
     <string name="play_next_on_swipe">Putar berikutnya saat digeser</string>

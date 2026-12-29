@@ -293,8 +293,6 @@
     <string name="song_cache_limit">Giới hạn bộ nhớ đệm bài hát</string>
     <string name="clear_song_cache">Xóa bộ nhớ đệm bài hát</string>
     <string name="clear_song_cache_subtitle">Giải phóng dung lượng do âm thanh đã tải sử dụng</string>
-    <string name="keep_image_cache">Giữ bộ nhớ đệm hình ảnh</string>
-    <string name="keep_image_cache_subtitle">Lưu ảnh bìa album trong dữ liệu ứng dụng để bản cập nhật ứng dụng và dọn bộ nhớ đệm hệ thống không xóa chúng. Tắt sẽ tải ảnh không dùng bộ nhớ đệm đĩa</string>
     <string name="clear_image_cache">Xóa bộ nhớ đệm hình ảnh</string>
     <string name="clear_image_cache_subtitle">Giải phóng dung lượng do ảnh bìa album sử dụng</string>
     <string name="play_next_on_swipe">Phát tiếp khi vuốt</string>

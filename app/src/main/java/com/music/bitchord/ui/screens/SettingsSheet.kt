@@ -158,6 +158,7 @@ import com.music.bitchord.ui.components.thumbnailBorder
 import com.music.bitchord.ui.performance.resolvePerformanceRefreshRate
 import com.music.bitchord.ui.performance.supportedPerformanceRefreshRates
 import com.music.bitchord.data.model.Account
+import com.music.bitchord.data.ImageCacheStorage
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -317,7 +318,11 @@ fun SettingsScreen(
     val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
     val cacheLimitBytes by AppSettings.audioCacheLimitBytes.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
-    val keepImageCache by AppSettings.keepImageCache.collectAsStateWithLifecycle()
+    val persistentImageCache by AppSettings.persistentImageCache.collectAsStateWithLifecycle()
+    val setPersistentImageCache: (Boolean) -> Unit = { enabled ->
+        AppSettings.setPersistentImageCache(enabled)
+        ImageCacheStorage.reconfigure(context)
+    }
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
@@ -1857,25 +1862,23 @@ fun SettingsScreen(
                     onClick = { confirmClearSongCache = true },
                 )
             }
-            val keepImageCacheTitle = stringResource(R.string.keep_image_cache)
-            row(keepImageCacheTitle, "cache", "artwork", "cover", "storage") {
-                val setKeepImageCache: (Boolean) -> Unit = { enabled ->
-                    AppSettings.setKeepImageCache(enabled)
-                    if (!enabled) {
-                        SingletonImageLoader.get(context).diskCache?.clear()
-                    }
-                }
+            val persistentImageCacheTitle = stringResource(R.string.persistent_image_cache)
+            row(persistentImageCacheTitle, "image", "cache", "artwork", "storage", "persistent") {
                 SettingsRow(
-                    icon = SfIcons.Cached,
-                    title = keepImageCacheTitle,
-                    subtitle = stringResource(R.string.keep_image_cache_subtitle),
+                    icon = SfIcons.Storage,
+                    title = persistentImageCacheTitle,
+                    subtitle = if (persistentImageCache) {
+                        stringResource(R.string.persistent_image_cache_enabled_subtitle)
+                    } else {
+                        stringResource(R.string.persistent_image_cache_disabled_subtitle)
+                    },
                     trailing = {
                         IosSwitch(
-                            checked = keepImageCache,
-                            onCheckedChange = setKeepImageCache,
+                            checked = persistentImageCache,
+                            onCheckedChange = setPersistentImageCache,
                         )
                     },
-                    onClick = { setKeepImageCache(!keepImageCache) },
+                    onClick = { setPersistentImageCache(!persistentImageCache) },
                 )
             }
             val clearImageCacheTitle = stringResource(R.string.clear_image_cache)

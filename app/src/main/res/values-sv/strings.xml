@@ -400,8 +400,6 @@
     <string name="song_cache_limit">Gräns för låtcache</string>
     <string name="clear_song_cache">Rensa låtcache</string>
     <string name="clear_song_cache_subtitle">Frigör utrymme som används av nedladdat ljud</string>
-    <string name="keep_image_cache">Behåll bildcache</string>
-    <string name="keep_image_cache_subtitle">Sparar albumomslag i appens data så att appuppdateringar och systemets cachestädning inte tar bort dem. Av läser bilder utan diskcache</string>
     <string name="clear_image_cache">Rensa bildcache</string>
     <string name="clear_image_cache_subtitle">Frigör utrymme som används av albumomslag</string>
     <string name="play_next_on_swipe">Spela nästa vid svep</string>

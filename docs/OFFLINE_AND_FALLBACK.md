@@ -40,20 +40,15 @@ downloaded content:
 - `MainViewModel` observes changes to `AppSettings.offlineMode` and reloads
   Home / Library / Playlists / Explore / Mixes
 
-## Persistent artwork cache
-- Coil's disk image cache lives in `noBackupFilesDir/image_cache` (`ImageCacheStorage`),
-  not `cacheDir`, so Android's cache reclaim does not wipe covers and the 100 MB cache is
-  excluded from Auto Backup/device transfer.
-- Settings → Storage → "Keep image cache" (on by default) controls disk caching.
-  - On: persist artwork in app data; app updates do not clear it.
-  - Off: `ImageCachePolicy` disables Coil disk reads/writes for every request and toggling
-    off clears the existing disk cache. Covers still use the in-memory cache for the
-    current session.
-- On startup, with the toggle on, a legacy `cacheDir/image_cache` is moved to the
-  persistent directory once. With the toggle off, both locations are cleared before Coil
-  opens the cache.
-- App version updates no longer call `diskCache.clear()`; the Settings "Clear image cache"
-  action remains the explicit way to empty it.
+## Image cache persistence
+- Artwork uses Coil's disk cache (100 MB cap), configured in `BitChordApplication`.
+- `persistentImageCache` defaults to **off**:
+  - off: `cacheDir/image_cache`, subject to Android cache cleanup and cleared on app
+    version updates;
+  - on: `noBackupFilesDir/image_cache`, preserved across Android cache cleanup and app
+    updates (excluded from Auto Backup/device transfer like the audio cache).
+- Toggling moves the existing cache directory and rebuilds the Coil image loader so the
+  change applies immediately. Settings → Clear image cache still clears it in either mode.
 
 ## Fallback covers
 In `ShelfCard` (Home/Library) and `MixesScreen` cards, when the cover URL is empty or

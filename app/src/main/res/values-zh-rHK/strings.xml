@@ -249,8 +249,6 @@
     <string name="song_cache_limit">歌曲快取上限</string>
     <string name="clear_song_cache">清除歌曲快取</string>
     <string name="clear_song_cache_subtitle">釋放已下載音訊佔用的空間</string>
-    <string name="keep_image_cache">保留圖片快取</string>
-    <string name="keep_image_cache_subtitle">將專輯封面儲存在應用程式資料中，以免應用程式更新和系統快取清理將其移除。關閉後載入圖片時不使用磁碟快取</string>
     <string name="clear_image_cache">清除圖片快取</string>
     <string name="clear_image_cache_subtitle">釋放專輯封面佔用的空間</string>
     <string name="play_next_on_swipe">滑動時下一首播放</string>

@@ -269,8 +269,6 @@
     <string name="song_cache_limit">Límite de caché de canciones</string>
     <string name="clear_song_cache">Borrar caché de canciones</string>
     <string name="clear_song_cache_subtitle">Libera espacio usado por el audio descargado</string>
-    <string name="keep_image_cache">Mantener caché de imágenes</string>
-    <string name="keep_image_cache_subtitle">Guarda las portadas en los datos de la aplicación para que las actualizaciones y la limpieza del sistema no las eliminen. Desactivado carga las imágenes sin caché en disco</string>
     <string name="clear_image_cache">Borrar caché de imágenes</string>
     <string name="clear_image_cache_subtitle">Libera espacio usado por las portadas</string>
     <string name="play_next_on_swipe">Reproducir siguiente al deslizar</string>

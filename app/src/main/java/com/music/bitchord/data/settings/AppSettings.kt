@@ -851,13 +851,11 @@ object AppSettings {
     val showCacheFolder = MutableStateFlow(false)
 
     /**
-     * Whether Coil keeps artwork bytes on disk in the app-data image cache.
-     *
-     * On by default: covers survive app updates and system cache cleanup.
-     * Off disables disk reads/writes through [ImageCachePolicy] and clears the
-     * existing disk cache; memory caching still applies for the session.
+     * Whether album artwork stays in app data instead of the disposable cache
+     * directory. Off by default, keeping the image cache as before; on, it
+     * survives Android's cache cleanup and app updates.
      */
-    val keepImageCache = MutableStateFlow(true)
+    val persistentImageCache = MutableStateFlow(false)
 
     // ── Replay ──────────────────────────────────────────────────────────────
 
@@ -1431,7 +1429,7 @@ object AppSettings {
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
-        keepImageCache.value = prefs.getBoolean(KEY_KEEP_IMAGE_CACHE, true)
+        persistentImageCache.value = prefs.getBoolean(KEY_PERSISTENT_IMAGE_CACHE, false)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
         lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
         lastfmSessionKey.value = secret(KEY_LASTFM_SESSION_KEY)
@@ -1508,6 +1506,27 @@ object AppSettings {
         discordButton2Text.value = prefs.getString(KEY_DISCORD_BUTTON_2_TEXT, "").orEmpty()
         discordButton2Visible.value = prefs.getBoolean(KEY_DISCORD_BUTTON_2_VISIBLE, true)
         discordInfoDismissed.value = prefs.getBoolean(KEY_DISCORD_INFO_DISMISSED, false)
+    }
+
+    /**
+     * True the first time this is called after [currentVersionCode] rises above
+     * whatever was last recorded — i.e. once per update, on the first launch
+     * after it installs. A fresh install has nothing to compare against, so
+     * the very first call seeds the stored value from [currentVersionCode]
+     * rather than reporting an update.
+     *
+     * BitChord ships sideloaded (see [com.music.bitchord.data.AppUpdateChecker]),
+     * so installing a new APK over the old one is the only "update" there is —
+     * app data, this pref included, survives it exactly like a Play Store
+     * update. Call once per process start, before anything reads a cache that
+     * an update should invalidate.
+     */
+    fun consumeVersionUpdate(currentVersionCode: Int): Boolean {
+        val last = prefs.getInt(KEY_LAST_VERSION_CODE, currentVersionCode)
+        if (last != currentVersionCode) {
+            prefs.edit().putInt(KEY_LAST_VERSION_CODE, currentVersionCode).apply()
+        }
+        return currentVersionCode > last
     }
 
     /**
@@ -2304,9 +2323,9 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SHOW_CACHE_FOLDER, value).apply()
     }
 
-    fun setKeepImageCache(value: Boolean) {
-        keepImageCache.value = value
-        prefs.edit().putBoolean(KEY_KEEP_IMAGE_CACHE, value).apply()
+    fun setPersistentImageCache(value: Boolean) {
+        persistentImageCache.value = value
+        prefs.edit().putBoolean(KEY_PERSISTENT_IMAGE_CACHE, value).apply()
     }
 
     fun setLastfmEnabled(value: Boolean) {
@@ -2870,6 +2889,7 @@ object AppSettings {
         "downloaded_tracks_metadata",
         "downloaded_collections",
         KEY_LOCAL_MUSIC_FOLDER_URI,
+        KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
     )
 
@@ -3016,7 +3036,7 @@ object AppSettings {
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
-    private const val KEY_KEEP_IMAGE_CACHE = "keep_image_cache"
+    private const val KEY_PERSISTENT_IMAGE_CACHE = "persistent_image_cache"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"
@@ -3080,6 +3100,7 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_TEXT = "discord_button_2_text"
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
+    private const val KEY_LAST_VERSION_CODE = "last_version_code"
 }
 
 

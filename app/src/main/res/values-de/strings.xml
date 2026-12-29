@@ -254,8 +254,6 @@
     <string name="song_cache_limit">Song-Cache-Limit</string>
     <string name="clear_song_cache">Song-Cache leeren</string>
     <string name="clear_song_cache_subtitle">Gibt den von heruntergeladenem Audio belegten Speicher frei</string>
-    <string name="keep_image_cache">Bild-Cache behalten</string>
-    <string name="keep_image_cache_subtitle">Speichert Albumcover in den App-Daten, damit App-Updates und die Systembereinigung sie nicht entfernen. Aus lädt Bilder ohne Festplatten-Cache</string>
     <string name="clear_image_cache">Bild-Cache leeren</string>
     <string name="clear_image_cache_subtitle">Gibt den von Albumcovern belegten Speicher frei</string>
     <string name="play_next_on_swipe">Beim Wischen als Nächstes wiedergeben</string>

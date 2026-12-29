@@ -38,6 +38,7 @@ import com.music.bitchord.data.innertube.AndroidStreamHooks
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
+import com.music.bitchord.data.ImageCacheStorage
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.SourceRegistry
@@ -145,14 +146,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CanvasCache.init(this)
         }
         AppSettings.init(this, authStore)
-        // Before anything can open Coil's disk cache, migrate the old cache
-        // into app storage, or clear both locations if persistent caching is
-        // switched off.
-        if (AppSettings.keepImageCache.value) {
-            com.music.bitchord.data.ImageCacheStorage.migrateLegacy(this)
-        } else {
-            com.music.bitchord.data.ImageCacheStorage.clear(this)
-        }
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
         ScrobbleRetry.install(this)
@@ -212,12 +205,26 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // listener's own session cookie needs a Context, and nothing in the
         // suspend call chain that reaches it (a track's canvas lookup) has
         // one to hand — see SpotifyToken's doc for why.
+        // A sideloaded update is just a new APK over the old one, so app data
+        // survives it untouched. With persistent image caching off, keep
+        // wiping the disposable image cache on the first launch of a higher
+        // versionCode so a format change between builds can't serve stale
+        // bytes. With it on, the user asked for artwork to survive updates, so
+        // leave it alone.
         //
-        // Neither the song cache nor the image cache is wiped on an app
-        // update: both live in no-backup app storage and are bounded/cleared
-        // on their own terms (AudioCache's format, Coil's 100MB LRU cache and
-        // its Settings clear action) so covers and offline audio survive a
-        // sideloaded APK update.
+        // The song cache is deliberately *not* wiped here any more. It is the
+        // Cached songs folder and what plays offline, and clearing it on every
+        // update is what made the whole folder disappear overnight whenever a
+        // new build was installed. A build that really does change its keys or
+        // its bytes says so through AudioCache's own cache format instead.
+        if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE) &&
+            !AppSettings.persistentImageCache.value
+        ) {
+            SingletonImageLoader.get(this).let { loader ->
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+        }
         recordInit.join()
         // Deliberately still on the main thread: init registers a lifecycle
         // observer, and Android refuses addObserver off it. The join above is
@@ -282,8 +289,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * Naming a directory alongside it keeps that cache somewhere identifiable
      * rather than in the process's temp dir.
      */
-    override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context)
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val imageCacheDir = ImageCacheStorage.prepare(context, AppSettings.persistentImageCache.value)
+        return ImageLoader.Builder(context)
             // Covers on the WebDAV server need the credential or every one
             // of them 401s — which reads as "this track has no artwork".
             // Coil's own transport never sees Http.client's interceptor, so
@@ -293,9 +301,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 // Stable cache key for Subsonic covers despite rotating auth
                 // parameters and primary/fallback server switches. See the class.
                 add(SubsonicCoverCacheKey())
-                // Applies Settings' "Keep image cache" switch; off disables
-                // disk reads/writes without rebuilding this loader.
-                add(com.music.bitchord.data.ImageCachePolicy())
                 // A larger YouTube cover than the video has 404s; this
                 // falls back to the size every video has. See the class.
                 add(YouTubeThumbnailFallback())
@@ -315,7 +320,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(com.music.bitchord.data.ImageCacheStorage.directory(this@BitChordApplication))
+                    .directory(imageCacheDir)
                     .maxSizeBytes(100L * 1024 * 1024)
                     .build()
             }
@@ -324,6 +329,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             .crossfade(200)
             .allowHardware(!emulatedGpu)
             .build()
+    }
 
     /**
      * Whether graphics here go through an emulator's GL translator rather than

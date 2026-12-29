@@ -254,8 +254,6 @@
     <string name="song_cache_limit">गाना कैश सीमा</string>
     <string name="clear_song_cache">गाना कैश साफ़ करें</string>
     <string name="clear_song_cache_subtitle">डाउनलोड किए गए ऑडियो द्वारा इस्तेमाल की गई जगह खाली करता है</string>
-    <string name="keep_image_cache">इमेज कैश रखें</string>
-    <string name="keep_image_cache_subtitle">एल्बम आर्ट को ऐप डेटा में सहेजता है ताकि ऐप अपडेट और सिस्टम कैश सफाई उसे न हटाए। बंद होने पर छवियां डिस्क कैश के बिना लोड होती हैं</string>
     <string name="clear_image_cache">इमेज कैश साफ़ करें</string>
     <string name="clear_image_cache_subtitle">एल्बम आर्ट द्वारा इस्तेमाल की गई जगह खाली करता है</string>
     <string name="play_next_on_swipe">स्वाइप करने पर आगे चलाएं</string>

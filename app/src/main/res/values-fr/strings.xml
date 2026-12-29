@@ -255,8 +255,6 @@
     <string name="song_cache_limit">Limite du cache des chansons</string>
     <string name="clear_song_cache">Vider le cache des chansons</string>
     <string name="clear_song_cache_subtitle">Libère l\'espace utilisé par l\'audio téléchargé</string>
-    <string name="keep_image_cache">Conserver le cache des images</string>
-    <string name="keep_image_cache_subtitle">Stocke les pochettes d’album dans les données de l’application pour que les mises à jour et le nettoyage du cache système ne les suppriment pas. Désactivé charge les images sans cache disque</string>
     <string name="clear_image_cache">Vider le cache des images</string>
     <string name="clear_image_cache_subtitle">Libère l\'espace utilisé par les pochettes d\'album</string>
     <string name="play_next_on_swipe">Lire ensuite en glissant</string>

@@ -281,8 +281,6 @@
     <string name="song_cache_limit">Şarkı önbelleği sınırı</string>
     <string name="clear_song_cache">Şarkı önbelleğini temizle</string>
     <string name="clear_song_cache_subtitle">İndirilen sesin kullandığı alanı boşaltır</string>
-    <string name="keep_image_cache">Resim önbelleğini koru</string>
-    <string name="keep_image_cache_subtitle">Albüm kapaklarını uygulama verilerinde saklar; böylece uygulama güncellemeleri ve sistem önbellek temizliği bunları kaldırmaz. Kapalıyken görseller disk önbelleği olmadan yüklenir</string>
     <string name="clear_image_cache">Resim önbelleğini temizle</string>
     <string name="clear_image_cache_subtitle">Albüm kapaklarının kullandığı alanı boşaltır</string>
     <string name="play_next_on_swipe">Kaydırmada sonra çal</string>
