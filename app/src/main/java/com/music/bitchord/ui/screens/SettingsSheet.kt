@@ -317,6 +317,7 @@ fun SettingsScreen(
     val playingDolbyAtmos = playingFormat?.isDolbyAtmos == true
     val cacheLimitBytes by AppSettings.audioCacheLimitBytes.collectAsStateWithLifecycle()
     val showCacheFolder by AppSettings.showCacheFolder.collectAsStateWithLifecycle()
+    val keepImageCache by AppSettings.keepImageCache.collectAsStateWithLifecycle()
     val downloadQuality by AppSettings.downloadQuality.collectAsStateWithLifecycle()
     val wifiOnlyDownloads by AppSettings.wifiOnlyDownloads.collectAsStateWithLifecycle()
     val syncDownloadedPlaylists by AppSettings.syncDownloadedPlaylists.collectAsStateWithLifecycle()
@@ -1854,6 +1855,27 @@ fun SettingsScreen(
                     title = clearSongCacheTitle,
                     subtitle = stringResource(R.string.clear_song_cache_subtitle),
                     onClick = { confirmClearSongCache = true },
+                )
+            }
+            val keepImageCacheTitle = stringResource(R.string.keep_image_cache)
+            row(keepImageCacheTitle, "cache", "artwork", "cover", "storage") {
+                val setKeepImageCache: (Boolean) -> Unit = { enabled ->
+                    AppSettings.setKeepImageCache(enabled)
+                    if (!enabled) {
+                        SingletonImageLoader.get(context).diskCache?.clear()
+                    }
+                }
+                SettingsRow(
+                    icon = SfIcons.Cached,
+                    title = keepImageCacheTitle,
+                    subtitle = stringResource(R.string.keep_image_cache_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = keepImageCache,
+                            onCheckedChange = setKeepImageCache,
+                        )
+                    },
+                    onClick = { setKeepImageCache(!keepImageCache) },
                 )
             }
             val clearImageCacheTitle = stringResource(R.string.clear_image_cache)

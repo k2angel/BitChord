@@ -44,7 +44,14 @@ downloaded content:
 - Coil's disk image cache lives in `noBackupFilesDir/image_cache` (`ImageCacheStorage`),
   not `cacheDir`, so Android's cache reclaim does not wipe covers and the 100 MB cache is
   excluded from Auto Backup/device transfer.
-- On startup, a legacy `cacheDir/image_cache` is moved to the persistent directory once.
+- Settings → Storage → "Keep image cache" (on by default) controls disk caching.
+  - On: persist artwork in app data; app updates do not clear it.
+  - Off: `ImageCachePolicy` disables Coil disk reads/writes for every request and toggling
+    off clears the existing disk cache. Covers still use the in-memory cache for the
+    current session.
+- On startup, with the toggle on, a legacy `cacheDir/image_cache` is moved to the
+  persistent directory once. With the toggle off, both locations are cleared before Coil
+  opens the cache.
 - App version updates no longer call `diskCache.clear()`; the Settings "Clear image cache"
   action remains the explicit way to empty it.
 

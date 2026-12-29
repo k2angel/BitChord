@@ -69,9 +69,6 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
     @kotlin.OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate() {
         super.onCreate()
-        // Before anything can open Coil's disk cache, move a cache left in the
-        // old system-clearable directory into app storage.
-        com.music.bitchord.data.ImageCacheStorage.migrateLegacy(this)
         // The player is drawn by the shared UI module; this is what it reads
         // underneath — settings, the Canvas decoder, outputs, the party.
         AndroidStreamHooks.installEarly()
@@ -148,6 +145,14 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             CanvasCache.init(this)
         }
         AppSettings.init(this, authStore)
+        // Before anything can open Coil's disk cache, migrate the old cache
+        // into app storage, or clear both locations if persistent caching is
+        // switched off.
+        if (AppSettings.keepImageCache.value) {
+            com.music.bitchord.data.ImageCacheStorage.migrateLegacy(this)
+        } else {
+            com.music.bitchord.data.ImageCacheStorage.clear(this)
+        }
         // The durable scrobble queue: it has to be open before the first listen
         // can be accepted, and delivery starts from the flush below.
         ScrobbleRetry.install(this)
@@ -288,6 +293,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
                 // Stable cache key for Subsonic covers despite rotating auth
                 // parameters and primary/fallback server switches. See the class.
                 add(SubsonicCoverCacheKey())
+                // Applies Settings' "Keep image cache" switch; off disables
+                // disk reads/writes without rebuilding this loader.
+                add(com.music.bitchord.data.ImageCachePolicy())
                 // A larger YouTube cover than the video has 404s; this
                 // falls back to the size every video has. See the class.
                 add(YouTubeThumbnailFallback())

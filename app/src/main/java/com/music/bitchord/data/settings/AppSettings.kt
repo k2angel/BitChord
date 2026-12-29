@@ -850,6 +850,15 @@ object AppSettings {
      */
     val showCacheFolder = MutableStateFlow(false)
 
+    /**
+     * Whether Coil keeps artwork bytes on disk in the app-data image cache.
+     *
+     * On by default: covers survive app updates and system cache cleanup.
+     * Off disables disk reads/writes through [ImageCachePolicy] and clears the
+     * existing disk cache; memory caching still applies for the session.
+     */
+    val keepImageCache = MutableStateFlow(true)
+
     // ── Replay ──────────────────────────────────────────────────────────────
 
     /**
@@ -1422,6 +1431,7 @@ object AppSettings {
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
+        keepImageCache.value = prefs.getBoolean(KEY_KEEP_IMAGE_CACHE, true)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
         lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
         lastfmSessionKey.value = secret(KEY_LASTFM_SESSION_KEY)
@@ -2294,6 +2304,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SHOW_CACHE_FOLDER, value).apply()
     }
 
+    fun setKeepImageCache(value: Boolean) {
+        keepImageCache.value = value
+        prefs.edit().putBoolean(KEY_KEEP_IMAGE_CACHE, value).apply()
+    }
+
     fun setLastfmEnabled(value: Boolean) {
         lastfmEnabled.value = value
         prefs.edit().putBoolean(KEY_LASTFM_ENABLED, value).apply()
@@ -3001,6 +3016,7 @@ object AppSettings {
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
+    private const val KEY_KEEP_IMAGE_CACHE = "keep_image_cache"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"

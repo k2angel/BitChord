@@ -25,6 +25,15 @@ object ImageCacheStorage {
             target = directory(context),
         )
     }
+
+    /**
+     * Removes both cache locations before Coil opens them, for a startup with
+     * persistent caching switched off. Safe only before the loader is built.
+     */
+    fun clear(context: Context) {
+        File(context.cacheDir, DIR_NAME).deleteRecursively()
+        directory(context).deleteRecursively()
+    }
 }
 
 /**
