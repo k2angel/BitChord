@@ -295,6 +295,8 @@
     <string name="song_cache_limit">Limite cache brani</string>
     <string name="clear_song_cache">Svuota cache brani</string>
     <string name="clear_song_cache_subtitle">Libera lo spazio usato dall\'audio scaricato</string>
+    <string name="keep_image_cache">Mantieni cache immagini</string>
+    <string name="keep_image_cache_subtitle">Salva le copertine negli dati dell’app così aggiornamenti e pulizia della cache di sistema non le rimuovono. Disattivato carica le immagini senza cache su disco</string>
     <string name="clear_image_cache">Svuota cache immagini</string>
     <string name="clear_image_cache_subtitle">Libera lo spazio usato dalle copertine</string>
     <string name="play_next_on_swipe">Riproduci dopo con swipe</string>

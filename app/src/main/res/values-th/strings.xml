@@ -275,6 +275,8 @@
     <string name="song_cache_limit">ขีดจำกัดแคชเพลง</string>
     <string name="clear_song_cache">ล้างแคชเพลง</string>
     <string name="clear_song_cache_subtitle">คืนพื้นที่ที่ใช้โดยเสียงที่ดาวน์โหลดไว้</string>
+    <string name="keep_image_cache">เก็บแคชรูปภาพ</string>
+    <string name="keep_image_cache_subtitle">บันทึกภาพปกอัลบั้มในข้อมูลแอปเพื่อให้การอัปเดตแอปและการล้างแคชของระบบไม่ลบออก ปิดจะโหลดรูปภาพโดยไม่ใช้แคชบนดิสก์</string>
     <string name="clear_image_cache">ล้างแคชรูปภาพ</string>
     <string name="clear_image_cache_subtitle">คืนพื้นที่ที่ใช้โดยปกอัลบั้ม</string>
     <string name="play_next_on_swipe">ปัดเพื่อเล่นต่อไป</string>

@@ -1862,16 +1862,12 @@ fun SettingsScreen(
                     onClick = { confirmClearSongCache = true },
                 )
             }
-            val persistentImageCacheTitle = stringResource(R.string.persistent_image_cache)
+            val persistentImageCacheTitle = stringResource(R.string.keep_image_cache)
             row(persistentImageCacheTitle, "image", "cache", "artwork", "storage", "persistent") {
                 SettingsRow(
                     icon = SfIcons.Storage,
                     title = persistentImageCacheTitle,
-                    subtitle = if (persistentImageCache) {
-                        stringResource(R.string.persistent_image_cache_enabled_subtitle)
-                    } else {
-                        stringResource(R.string.persistent_image_cache_disabled_subtitle)
-                    },
+                    subtitle = stringResource(R.string.keep_image_cache_subtitle),
                     trailing = {
                         IosSwitch(
                             checked = persistentImageCache,
