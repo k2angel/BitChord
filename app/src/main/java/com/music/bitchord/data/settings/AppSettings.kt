@@ -1501,27 +1501,6 @@ object AppSettings {
     }
 
     /**
-     * True the first time this is called after [currentVersionCode] rises above
-     * whatever was last recorded — i.e. once per update, on the first launch
-     * after it installs. A fresh install has nothing to compare against, so
-     * the very first call seeds the stored value from [currentVersionCode]
-     * rather than reporting an update.
-     *
-     * BitChord ships sideloaded (see [com.music.bitchord.data.AppUpdateChecker]),
-     * so installing a new APK over the old one is the only "update" there is —
-     * app data, this pref included, survives it exactly like a Play Store
-     * update. Call once per process start, before anything reads a cache that
-     * an update should invalidate.
-     */
-    fun consumeVersionUpdate(currentVersionCode: Int): Boolean {
-        val last = prefs.getInt(KEY_LAST_VERSION_CODE, currentVersionCode)
-        if (last != currentVersionCode) {
-            prefs.edit().putInt(KEY_LAST_VERSION_CODE, currentVersionCode).apply()
-        }
-        return currentVersionCode > last
-    }
-
-    /**
      * A ceiling saved when there was only one applies to both connections.
      * Someone who picked Low to protect a data plan would not thank us for
      * quietly putting Wi-Fi *and* mobile back on High.
@@ -2876,7 +2855,6 @@ object AppSettings {
         "downloaded_tracks_metadata",
         "downloaded_collections",
         KEY_LOCAL_MUSIC_FOLDER_URI,
-        KEY_LAST_VERSION_CODE,
         KEY_ONBOARDING_COMPLETE,
     )
 
@@ -3086,7 +3064,6 @@ object AppSettings {
     private const val KEY_DISCORD_BUTTON_2_TEXT = "discord_button_2_text"
     private const val KEY_DISCORD_BUTTON_2_VISIBLE = "discord_button_2_visible"
     private const val KEY_DISCORD_INFO_DISMISSED = "discord_info_dismissed"
-    private const val KEY_LAST_VERSION_CODE = "last_version_code"
 }
 
 
