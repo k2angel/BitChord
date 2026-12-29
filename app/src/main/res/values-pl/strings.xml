@@ -252,6 +252,8 @@
     <string name="song_cache_limit">Limit pamięci podręcznej utworów</string>
     <string name="clear_song_cache">Wyczyść pamięć podręczną utworów</string>
     <string name="clear_song_cache_subtitle">Zwalnia miejsce zajmowane przez pobrane pliki audio</string>
+    <string name="keep_image_cache">Zachowaj pamięć podręczną obrazów</string>
+    <string name="keep_image_cache_subtitle">Zapisuje okładki w danych aplikacji, aby aktualizacje i czyszczenie pamięci systemowej ich nie usuwały. Wyłączone ładuje obrazy bez pamięci podręcznej na dysku</string>
     <string name="clear_image_cache">Wyczyść pamięć podręczną obrazów</string>
     <string name="clear_image_cache_subtitle">Zwalnia miejsce zajmowane przez okładki albumów</string>
     <string name="play_next_on_swipe">Graj następny po przesunięciu</string>

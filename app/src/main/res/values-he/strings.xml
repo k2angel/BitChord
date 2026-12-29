@@ -255,6 +255,8 @@
     <string name="song_cache_limit">מגבלת מטמון שירים</string>
     <string name="clear_song_cache">ניקוי מטמון שירים</string>
     <string name="clear_song_cache_subtitle">משחרר שטח שתפוס על ידי אודיו שהורד</string>
+    <string name="keep_image_cache">שמור מטמון תמונות</string>
+    <string name="keep_image_cache_subtitle">שומר עטיפות אלבומים בנתוני האפליקציה כדי שעדכוני אפליקציה וניקוי מטמון המערכת לא ימחקו אותן. כבוי טוען תמונות בלי מטמון בדיסק</string>
     <string name="clear_image_cache">ניקוי מטמון תמונות</string>
     <string name="clear_image_cache_subtitle">משחרר שטח שתפוס על ידי עטיפות אלבומים</string>
     <string name="play_next_on_swipe">נגן הבא בהחלקה</string>

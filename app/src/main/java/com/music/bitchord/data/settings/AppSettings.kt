@@ -850,6 +850,13 @@ object AppSettings {
      */
     val showCacheFolder = MutableStateFlow(false)
 
+    /**
+     * Whether album artwork stays in app data instead of the disposable cache
+     * directory. Off by default, keeping the image cache as before; on, it
+     * survives Android's cache cleanup and app updates.
+     */
+    val persistentImageCache = MutableStateFlow(false)
+
     // ── Replay ──────────────────────────────────────────────────────────────
 
     /**
@@ -1422,6 +1429,7 @@ object AppSettings {
         prioritizeSyllableSync.value = prefs.getBoolean(KEY_PRIORITIZE_SYLLABLE_SYNC, false)
         audioCacheLimitBytes.value = clampCacheLimit(prefs.getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT_BYTES))
         showCacheFolder.value = prefs.getBoolean(KEY_SHOW_CACHE_FOLDER, false)
+        persistentImageCache.value = prefs.getBoolean(KEY_PERSISTENT_IMAGE_CACHE, false)
         lastfmEnabled.value = prefs.getBoolean(KEY_LASTFM_ENABLED, false)
         lastfmUsername.value = prefs.getString(KEY_LASTFM_USERNAME, "").orEmpty()
         lastfmSessionKey.value = secret(KEY_LASTFM_SESSION_KEY)
@@ -2315,6 +2323,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SHOW_CACHE_FOLDER, value).apply()
     }
 
+    fun setPersistentImageCache(value: Boolean) {
+        persistentImageCache.value = value
+        prefs.edit().putBoolean(KEY_PERSISTENT_IMAGE_CACHE, value).apply()
+    }
+
     fun setLastfmEnabled(value: Boolean) {
         lastfmEnabled.value = value
         prefs.edit().putBoolean(KEY_LASTFM_ENABLED, value).apply()
@@ -3023,6 +3036,7 @@ object AppSettings {
     private const val KEY_REPLAY_GENRES = "replay_genres"
     private const val KEY_FILTER_NON_MUSIC_AUDIO = "filter_non_music_audio"
     private const val KEY_SHOW_CACHE_FOLDER = "show_cache_folder"
+    private const val KEY_PERSISTENT_IMAGE_CACHE = "persistent_image_cache"
     private const val KEY_LOCAL_MUSIC_SORT = "local_music_sort"
     private const val KEY_DOWNLOADED_MUSIC_SORT = "downloaded_music_sort"
     private const val KEY_LIBRARY_SORT = "library_sort"

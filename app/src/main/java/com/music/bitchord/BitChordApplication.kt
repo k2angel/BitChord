@@ -38,6 +38,7 @@ import com.music.bitchord.data.innertube.AndroidStreamHooks
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.scrobbling.LastFM
 import com.music.bitchord.data.scrobbling.ScrobbleRetry
+import com.music.bitchord.data.ImageCacheStorage
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.SearchHistory
 import com.music.bitchord.data.sources.SourceRegistry
@@ -204,17 +205,21 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
         // listener's own session cookie needs a Context, and nothing in the
         // suspend call chain that reaches it (a track's canvas lookup) has
         // one to hand — see SpotifyToken's doc for why.
-        // A sideloaded update is just a new APK over the old one, so app data —
-        // including whatever the old build left in the image cache — survives
-        // it untouched. Wipe that on the first launch of a higher versionCode so
-        // a format change between builds can't serve stale bytes.
+        // A sideloaded update is just a new APK over the old one, so app data
+        // survives it untouched. With persistent image caching off, keep
+        // wiping the disposable image cache on the first launch of a higher
+        // versionCode so a format change between builds can't serve stale
+        // bytes. With it on, the user asked for artwork to survive updates, so
+        // leave it alone.
         //
         // The song cache is deliberately *not* wiped here any more. It is the
         // Cached songs folder and what plays offline, and clearing it on every
         // update is what made the whole folder disappear overnight whenever a
         // new build was installed. A build that really does change its keys or
         // its bytes says so through AudioCache's own cache format instead.
-        if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE)) {
+        if (AppSettings.consumeVersionUpdate(BuildConfig.VERSION_CODE) &&
+            !AppSettings.persistentImageCache.value
+        ) {
             SingletonImageLoader.get(this).let { loader ->
                 loader.memoryCache?.clear()
                 loader.diskCache?.clear()
@@ -284,8 +289,9 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
      * Naming a directory alongside it keeps that cache somewhere identifiable
      * rather than in the process's temp dir.
      */
-    override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context)
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val imageCacheDir = ImageCacheStorage.prepare(context, AppSettings.persistentImageCache.value)
+        return ImageLoader.Builder(context)
             // Covers on the WebDAV server need the credential or every one
             // of them 401s — which reads as "this track has no artwork".
             // Coil's own transport never sees Http.client's interceptor, so
@@ -314,8 +320,8 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             }
             .diskCache {
                 DiskCache.Builder()
-                    .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(100L * 1024 * 1024)
+                    .directory(imageCacheDir)
+                    .maxSizeBytes(ImageCacheStorage.maxSizeBytes(AppSettings.persistentImageCache.value))
                     .build()
             }
             // Covers arriving with a hard cut read as the list flickering as
@@ -323,6 +329,7 @@ class BitChordApplication : Application(), SingletonImageLoader.Factory, Configu
             .crossfade(200)
             .allowHardware(!emulatedGpu)
             .build()
+    }
 
     /**
      * Whether graphics here go through an emulator's GL translator rather than

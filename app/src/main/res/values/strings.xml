@@ -453,6 +453,8 @@
     <string name="song_cache_limit">Song cache limit</string>
     <string name="clear_song_cache">Clear song cache</string>
     <string name="clear_song_cache_subtitle">Frees space used by downloaded audio</string>
+    <string name="keep_image_cache">Persistent image cache</string>
+    <string name="keep_image_cache_subtitle">Keeps album artwork in app data across app updates and cache cleanup, with no app-side size limit. Off uses the 100 MB normal cache</string>
     <string name="clear_image_cache">Clear image cache</string>
     <string name="clear_image_cache_subtitle">Frees space used by album artwork</string>
     <string name="play_next_on_swipe">Play next on swipe</string>

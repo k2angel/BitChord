@@ -249,6 +249,8 @@
     <string name="song_cache_limit">曲キャッシュの上限</string>
     <string name="clear_song_cache">曲のキャッシュを削除</string>
     <string name="clear_song_cache_subtitle">ダウンロードした音声が使用している容量を解放します</string>
+    <string name="keep_image_cache">画像キャッシュを永続化</string>
+    <string name="keep_image_cache_subtitle">アルバムアートをアプリデータに保持し、アプリ更新やキャッシュ削除後も残します。アプリ側の容量上限はありません。オフでは通常の100MBキャッシュを使います</string>
     <string name="clear_image_cache">画像のキャッシュを削除</string>
     <string name="clear_image_cache_subtitle">アルバムアートが使用している容量を解放します</string>
     <string name="play_next_on_swipe">スワイプで次に再生</string>

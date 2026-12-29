@@ -249,6 +249,8 @@
     <string name="song_cache_limit">歌曲缓存上限</string>
     <string name="clear_song_cache">清除歌曲缓存</string>
     <string name="clear_song_cache_subtitle">释放已下载音频占用的空间</string>
+    <string name="keep_image_cache">保留图片缓存</string>
+    <string name="keep_image_cache_subtitle">将专辑封面保存在应用数据中，以免应用更新和系统缓存清理将其移除。关闭后加载图片时不使用磁盘缓存</string>
     <string name="clear_image_cache">清除图片缓存</string>
     <string name="clear_image_cache_subtitle">释放专辑封面占用的空间</string>
     <string name="play_next_on_swipe">滑动时下一首播放</string>
