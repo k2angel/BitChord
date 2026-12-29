@@ -403,6 +403,8 @@
     <string name="song_cache_limit">음악 캐시 제한</string>
     <string name="clear_song_cache">음악 캐시 지우기</string>
     <string name="clear_song_cache_subtitle">다운로드한 오디오가 차지한 공간을 확보합니다</string>
+    <string name="keep_image_cache">이미지 캐시 유지</string>
+    <string name="keep_image_cache_subtitle">앱 데이터에 앨범 아트를 저장하여 앱 업데이트와 시스템 캐시 정리 후에도 유지합니다. 끄면 디스크 캐시 없이 이미지를 불러옵니다</string>
     <string name="clear_image_cache">이미지 캐시 지우기</string>
     <string name="clear_image_cache_subtitle">앨범 아트가 차지한 공간을 확보합니다</string>
     <string name="play_next_on_swipe">밀어서 다음에 재생</string>

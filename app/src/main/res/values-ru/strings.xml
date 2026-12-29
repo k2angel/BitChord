@@ -264,6 +264,8 @@
     <string name="song_cache_limit">Лимит кэша песен</string>
     <string name="clear_song_cache">Очистить кэш песен</string>
     <string name="clear_song_cache_subtitle">Освобождает место, занятое загруженным аудио</string>
+    <string name="keep_image_cache">Хранить кэш изображений</string>
+    <string name="keep_image_cache_subtitle">Сохраняет обложки в данных приложения, чтобы обновления и очистка системного кэша их не удаляли. Выкл. загружает изображения без дискового кэша</string>
     <string name="clear_image_cache">Очистить кэш изображений</string>
     <string name="clear_image_cache_subtitle">Освобождает место, занятое обложками альбомов</string>
     <string name="play_next_on_swipe">Играть следующим при свайпе</string>
