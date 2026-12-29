@@ -16,6 +16,15 @@ import java.io.File
  */
 object ImageCacheStorage {
     internal const val DIR_NAME = "image_cache"
+    internal const val DISPOSABLE_MAX_BYTES = 100L * 1024 * 1024
+
+    /**
+     * The disposable cache keeps its 100 MB cap; the persistent cache has no
+     * app-side ceiling and is removed only by Settings' clear action or the
+     * user clearing app data.
+     */
+    fun maxSizeBytes(persistent: Boolean): Long =
+        if (persistent) Long.MAX_VALUE else DISPOSABLE_MAX_BYTES
 
     /** Prepares and returns the directory for the current setting. */
     fun prepare(context: Context, persistent: Boolean): File = synchronized(this) {

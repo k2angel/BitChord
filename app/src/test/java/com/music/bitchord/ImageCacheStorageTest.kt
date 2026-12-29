@@ -24,6 +24,12 @@ class ImageCacheStorageTest {
     }
 
     @Test
+    fun `the disposable cache keeps its 100 MB cap while the persistent cache is unlimited`() {
+        assertEquals(100L * 1024 * 1024, ImageCacheStorage.maxSizeBytes(persistent = false))
+        assertEquals(Long.MAX_VALUE, ImageCacheStorage.maxSizeBytes(persistent = true))
+    }
+
+    @Test
     fun `persistent caching off uses the disposable cache directory`() = withRoots { cacheRoot, persistentRoot ->
         val dir = ImageCacheStorage.prepareDirectories(cacheRoot, persistentRoot, persistent = false)
 
