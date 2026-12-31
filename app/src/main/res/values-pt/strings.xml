@@ -987,6 +987,12 @@
     <string name="prefer_usb_dac">Preferir DAC USB</string>
     <string name="loudness_normalization">Normalização de volume</string>
     <string name="loudness_normalization_subtitle">Deixa todas as faixas com a mesma intensidade sonora</string>
+    <string name="replay_gain">ReplayGain</string>
+    <string name="replay_gain_subtitle">Uses ReplayGain tags when available, otherwise streaming loudness</string>
+    <string name="replay_gain_track">Track</string>
+    <string name="replay_gain_album">Album</string>
+    <string name="replay_gain_fallback">ReplayGain (fallback)</string>
+    <string name="replay_gain_peak_limited">Peak limited</string>
     <string name="loudness_off_on_speaker">Desativar no altifalante do telefone</string>
     <string name="loudness_target">Intensidade alvo</string>
     <string name="loudness_target_subtitle">Mais baixo combina com fones; mais alto, com o carro ou o alto-falante do celular</string>

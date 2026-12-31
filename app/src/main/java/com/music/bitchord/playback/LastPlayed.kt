@@ -2,6 +2,7 @@ package com.music.bitchord.playback
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.music.bitchord.data.model.ReplayGain
 import com.music.bitchord.data.model.Song
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -149,6 +150,7 @@ object LastPlayed {
         val sourceType: String? = null,
         val sourceId: String? = null,
         val albumMbid: String? = null,
+        val replayGain: ReplayGain? = null,
     ) {
         fun toSong(): Song {
             val resolvedTier = when (tier) {
@@ -177,6 +179,7 @@ object LastPlayed {
                 localUri = local,
                 localPath = path,
                 albumMusicBrainzId = albumMbid,
+                replayGain = replayGain,
             )
         }
 
@@ -200,6 +203,7 @@ object LastPlayed {
                 sourceType = song.playbackSourceType?.name,
                 sourceId = song.playbackSourceId,
                 albumMbid = song.albumMusicBrainzId,
+                replayGain = song.replayGain,
             )
         }
     }

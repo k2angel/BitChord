@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.ReplayGain
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -295,6 +296,7 @@ object SubsonicSync {
                     album = enriched.album.takeIf { it.isNotBlank() } ?: song.album,
                     durationSec = enriched.durationSec.takeIf { it > 0 } ?: song.durationSec,
                     contentType = enriched.contentType.takeIf { it.isNotBlank() } ?: song.contentType,
+                    replayGain = song.replayGain ?: enriched.replayGain,
                 )
             }
             database.stageBatch(generation) { db -> database.insertSongs(db, generation, songs) }
@@ -410,7 +412,25 @@ object SubsonicSync {
             played = obj.str("played")?.takeIf { it.isNotBlank() },
             comment = obj.str("comment").orEmpty().take(SUBSONIC_COMMENT_LIMIT),
             artistCredits = encodeArtistCredits(artistRefs),
+            replayGain = parseReplayGain(obj["replayGain"] as? JsonObject),
         )
+    }
+
+    /** Reads the OpenSubsonic `replayGain` object; an empty or missing object is no data. */
+    internal fun parseReplayGain(obj: JsonObject?): ReplayGain? {
+        if (obj == null) return null
+        fun number(key: String): Double? =
+            (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() }
+        val gain = ReplayGain(
+            trackGainDb = number("trackGain"),
+            albumGainDb = number("albumGain"),
+            trackPeak = number("trackPeak"),
+            albumPeak = number("albumPeak"),
+            baseGainDb = number("baseGain"),
+            fallbackGainDb = number("fallbackGain"),
+        )
+        return gain.takeUnless { it.isEmpty }
     }
 
     private fun artistRefsOf(obj: JsonObject): List<ArtistRef> = artistRefsOfArray(obj.arr("artists"))

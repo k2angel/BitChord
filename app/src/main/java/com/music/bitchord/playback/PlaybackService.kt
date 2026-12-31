@@ -118,6 +118,7 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.NOTIFICATION_ART_PX
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueEntryIdentity
+import com.music.bitchord.data.model.ReplayGainSource
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.BrowseItem
@@ -1668,6 +1669,16 @@ class PlaybackService : MediaLibraryService() {
             // so it names the track this format arrived for even if the
             // queue has moved on again since. See [audioFormatFor].
             audioFormatFor = eventTime.mediaId()
+            // ReplayGain tags on a local file arrive with the decoded format.
+            // Server-provided ReplayGain was registered when the queue item was
+            // built and stays authoritative over the file's tags.
+            audioFormatFor?.let { id ->
+                val tags = replayGainFromMetadata(format.metadata)
+                if (tags != null) {
+                    ReplayGainStore.rememberIfAbsent(id, tags)
+                    if (player?.currentMediaItem?.mediaId == id) publishLoudnessFor(id)
+                }
+            }
             // Ground truth for a real-device listening test: this is the
             // renderer's own Format, straight off the decoder with none of
             // the app's caching/upgrade logic in between, so it's the one
@@ -9155,6 +9166,11 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scope.launch {
+            AppSettings.replayGainMode.collect {
+                setupLoudness(player?.currentMediaItem?.mediaId)
+            }
+        }
+        scope.launch {
             // Same route the player's output caption reads, so "on speaker"
             // means the same thing here as there.
             combine(
@@ -9226,32 +9242,60 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
-     * The linear gain [LoudnessProcessor] applies to [mediaId]: YouTube's own
-     * normalization figure — see
-     * [com.music.bitchord.data.innertube.StreamResolver.loudnessDbFor] —
-     * bounded the way the platform effect this replaced was, or exactly 1 when
-     * nothing is known yet or the setting is off.
+     * The linear gain [LoudnessProcessor] applies to [mediaId].
+     *
+     * ReplayGain metadata — from the OpenSubsonic server or a local file's tags
+     * — wins when present; otherwise the existing YouTube normalization figure
+     * is used, bounded the way the platform effect this replaced was. Exactly 1
+     * when nothing is known yet or the setting is off.
      *
      * Called on the audio thread, so it only reads things that are safe there:
-     * a StateFlow value and a ConcurrentHashMap.
-     *
-     * A track substituted to JioSaavn or an addon still carries a figure here
-     * as long as it was queued from YouTube, because [StreamResolver] resolves
-     * the YouTube stream alongside the substitute lookup rather than only when
-     * one fails — see [StreamResolver.loudnessDbFor]'s own doc.
+     * StateFlow values and a ConcurrentHashMap. The result is derived fresh so
+     * a setting change or a late-arriving local tag glides in on its own.
      */
-    private fun loudnessGainFor(mediaId: String): Float = loudnessGainMb(mediaId)
-        ?.let { 10.0.pow(it / 2000.0).toFloat() }
-        ?: 1f
+    private fun loudnessGainFor(mediaId: String): Float =
+        loudnessApplication(mediaId)?.factor ?: 1f
 
-    private fun loudnessGainMb(mediaId: String?): Int? {
+    private data class LoudnessApplication(
+        val gainDb: Double,
+        val factor: Float,
+        val source: LoudnessSource,
+        val peakLimited: Boolean,
+        /** YouTube's own normalization figure when that is the source. */
+        val lufs: Double?,
+    )
+
+    private fun loudnessApplication(mediaId: String?): LoudnessApplication? {
         if (!AppSettings.loudnessNormalization.value) return null
         if (AppSettings.loudnessOffOnSpeaker.value &&
             AudioOutputStatus.current.value.routeKind == AudioRouting.Kind.PHONE
         ) return null
         val id = mediaId?.takeIf { it.isNotBlank() } ?: return null
+        ReplayGainStore.get(id)?.applied(AppSettings.replayGainMode.value)?.let { applied ->
+            val source = when (applied.source) {
+                ReplayGainSource.TRACK -> LoudnessSource.REPLAY_GAIN_TRACK
+                ReplayGainSource.ALBUM -> LoudnessSource.REPLAY_GAIN_ALBUM
+                ReplayGainSource.FALLBACK -> LoudnessSource.REPLAY_GAIN_FALLBACK
+            }
+            return LoudnessApplication(
+                gainDb = applied.gainDb,
+                factor = applied.factor,
+                source = source,
+                peakLimited = applied.peakLimited,
+                lufs = null,
+            )
+        }
         val loudnessDb = StreamResolver.loudnessDbFor(id) ?: return null
-        return (-loudnessDb * 100.0).roundToInt().coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
+        val gainMb = (-loudnessDb * 100.0).roundToInt()
+            .coerceIn(MIN_LOUDNESS_GAIN_MB, MAX_LOUDNESS_GAIN_MB)
+        val factor = 10.0.pow(gainMb / 2000.0).toFloat()
+        return LoudnessApplication(
+            gainDb = gainMb / 100.0,
+            factor = factor,
+            source = LoudnessSource.YOUTUBE,
+            peakLimited = false,
+            lufs = loudnessDb,
+        )
     }
 
     /**
@@ -9276,12 +9320,16 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun publishLoudnessFor(mediaId: String?) {
-        val gainMb = loudnessGainMb(mediaId)
-        val lufs = mediaId?.takeIf { it.isNotBlank() }?.let(StreamResolver::loudnessDbFor)
-        if (gainMb == null || lufs == null) {
+        val application = loudnessApplication(mediaId)
+        if (application == null) {
             AudioOutputStatus.publishLoudness(gainDb = null, lufs = null)
         } else {
-            AudioOutputStatus.publishLoudness(gainDb = gainMb / 100f, lufs = lufs.toFloat())
+            AudioOutputStatus.publishLoudness(
+                gainDb = application.gainDb.toFloat(),
+                lufs = application.lufs?.toFloat(),
+                source = application.source,
+                peakLimited = application.peakLimited,
+            )
         }
     }
 
@@ -9297,7 +9345,7 @@ class PlaybackService : MediaLibraryService() {
     private fun scheduleLoudnessRetry(mediaId: String?) {
         loudnessRetryJob?.cancel()
         val id = mediaId?.takeIf { it.isNotBlank() } ?: return
-        if (StreamResolver.loudnessDbFor(id) != null) return
+        if (ReplayGainStore.get(id) != null || StreamResolver.loudnessDbFor(id) != null) return
         loudnessRetryJob = scope.launch {
             delay(LOUDNESS_RETRY_MS)
             if (player?.currentMediaItem?.mediaId == id) publishLoudnessFor(id)

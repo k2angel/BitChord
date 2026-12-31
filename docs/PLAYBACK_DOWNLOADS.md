@@ -30,6 +30,18 @@
   OpenSubsonic server is configured, and actual send failures are what queue the listen.
 - In offline mode `prefetchAround` is disabled.
 
+## Loudness normalization and ReplayGain
+- `AppSettings.loudnessNormalization` is the master switch; `replayGainMode` selects
+  Track (default) or Album gain.
+- ReplayGain metadata comes from OpenSubsonic `getSong`/`search3` `replayGain` fields
+  or from local file tags (ID3 `TXXX` / Vorbis comments). It takes precedence over the
+  existing YouTube loudness figure; `fallbackGain` covers a missing mode gain and
+  `baseGain` is added before conversion.
+- Positive gain is limited to `1 / peak` when the matching peak is present; the
+  `LoudnessProcessor` limiter remains the final safety net. The Audio Pipeline readout
+  names the source and whether peak limiting applied.
+- Downloads preserve the catalog ReplayGain fields in `SavedSongMetadata`.
+
 ## Downloads
 - `Downloads.routeFor`: when Subsonic is configured, uses
   `SubsonicConfig.streamUrlForDownload`.

@@ -197,6 +197,7 @@ class SubsonicBackendImpl(
             albumMusicBrainzId = albumMusicBrainzId,
             coverArtId = coverArt,
             streamContentType = contentType.takeIf { it.isNotBlank() },
+            replayGain = replayGain,
         )
     }
 

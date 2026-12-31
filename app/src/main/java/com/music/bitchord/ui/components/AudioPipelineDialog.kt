@@ -65,6 +65,7 @@ import com.music.bitchord.R
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.AudioOutputStatus
+import com.music.bitchord.playback.LoudnessSource
 import com.music.bitchord.playback.AudioRouting
 import com.music.bitchord.playback.audio.LosslessOutput
 import com.music.bitchord.playback.audio.bluetooth.CodecSettings
@@ -431,13 +432,29 @@ fun AudioPipelineDialog(
             // Loudness reads before the rest of the DSP stage because
             // that is the order the samples meet them in — see
             // [DspChain] on why the level correction goes first.
+            val loudnessSourceText = when (outputStatus.loudnessSource) {
+                LoudnessSource.REPLAY_GAIN_TRACK ->
+                    "${stringResource(R.string.replay_gain)} ${stringResource(R.string.replay_gain_track)}"
+                LoudnessSource.REPLAY_GAIN_ALBUM ->
+                    "${stringResource(R.string.replay_gain)} ${stringResource(R.string.replay_gain_album)}"
+                LoudnessSource.REPLAY_GAIN_FALLBACK -> stringResource(R.string.replay_gain_fallback)
+                LoudnessSource.YOUTUBE, null -> null
+            }
             val loudnessGainText = when {
                 !loudnessNormalization -> stringResource(R.string.off)
                 outputStatus.loudnessGainDb == null -> "—"
-                else -> stringResource(
-                    R.string.loudness_gain_db,
-                    "%+.1f".format(Locale.ROOT, outputStatus.loudnessGainDb),
-                )
+                else -> {
+                    val gain = stringResource(
+                        R.string.loudness_gain_db,
+                        "%+.1f".format(Locale.ROOT, outputStatus.loudnessGainDb),
+                    )
+                    val limited = if (outputStatus.loudnessPeakLimited) {
+                        " · ${stringResource(R.string.replay_gain_peak_limited)}"
+                    } else {
+                        ""
+                    }
+                    listOfNotNull(loudnessSourceText, gain + limited).joinToString(" · ")
+                }
             }
             val loudnessMeasuredText = outputStatus.loudnessLufs?.let {
                 stringResource(R.string.loudness_lufs, "%+.1f".format(Locale.ROOT, it))

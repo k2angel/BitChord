@@ -110,6 +110,20 @@ Music / Innertube is not used as a catalog.
 - `shared/.../Http.kt` has `cleartextGuard`; Android sets `SubsonicConfig.cleartextAllowed`
   at startup. OkHttp rejects `http://` requests to any origin other than the configured ones.
 
+## ReplayGain
+- `SubsonicSync.parseSongRow()` reads the OpenSubsonic `replayGain` object
+  (`trackGain`, `albumGain`, `trackPeak`, `albumPeak`, `baseGain`, `fallbackGain`).
+- Snapshot schema v9 stores the values on `songs` / `songs_effective`; existing
+  snapshots are preserved and filled on the next sync.
+- `Song.replayGain` is carried through MediaItem extras, LastPlayed, bounded-context
+  persistence and downloaded-song metadata.
+- Playback applies track or album gain (`AppSettings.replayGainMode`, default Track),
+  falls back to `fallbackGain` when that mode is missing, adds `baseGain`, converts
+  dB to linear gain, and caps positive gain with the matching peak (`1 / peak`).
+  Existing YouTube loudness normalization remains the fallback when no ReplayGain
+  metadata is available. Local files can supply tags through Media3's parsed metadata
+  (`TXXX` / Vorbis comments).
+
 ## Known limitations
 - OpenSubsonic playlist handling aligns with LMS's flat index-based API.
 - Offline search and lists intersect the local snapshot with download records.
