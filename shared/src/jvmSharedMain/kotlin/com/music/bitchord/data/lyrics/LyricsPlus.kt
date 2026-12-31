@@ -111,7 +111,10 @@ object LyricsPlus {
             val built = when {
                 words.isNotEmpty() -> LyricLine(
                     timeMs = minOf(start, words.first().startMs),
-                    text = words.joinToString(" ") { it.text },
+                    // The server's own line keeps Japanese text exactly as written;
+                    // rebuilding it from syllable-sized words would insert spaces
+                    // between characters that never had any.
+                    text = timedLineText(line.text, words),
                     words = words,
                 )
                 // Some sources are only line-synced; still worth showing.

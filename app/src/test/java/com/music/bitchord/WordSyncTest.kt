@@ -346,6 +346,111 @@ class WordSyncTest {
         assertEquals(32_529L, line.words[1].endMs)
     }
 
+    @Test
+    fun `lyricsplus keeps japanese line text without spaces between syllables`() {
+        val lines = LyricsPlus.parse(
+            LyricsPlus.Response(
+                type = "Word",
+                lyrics = listOf(
+                    LyricsPlus.Line(
+                        time = 28_581,
+                        duration = 1_118,
+                        text = "絶望的",
+                        syllabus = listOf(
+                            LyricsPlus.Syllable(time = 28_581, duration = 329, text = "絶"),
+                            LyricsPlus.Syllable(time = 28_910, duration = 310, text = "望"),
+                            LyricsPlus.Syllable(time = 29_220, duration = 479, text = "的"),
+                        ),
+                    ),
+                    LyricsPlus.Line(
+                        time = 41_700,
+                        duration = 2_744,
+                        text = "センチメンタル 誰よりも",
+                        syllabus = listOf(
+                            LyricsPlus.Syllable(time = 41_700, duration = 184, text = "セ"),
+                            LyricsPlus.Syllable(time = 41_884, duration = 184, text = "ン"),
+                            LyricsPlus.Syllable(time = 42_068, duration = 232, text = "チ"),
+                            LyricsPlus.Syllable(time = 42_300, duration = 171, text = "メ"),
+                            LyricsPlus.Syllable(time = 42_472, duration = 171, text = "ン"),
+                            LyricsPlus.Syllable(time = 42_643, duration = 241, text = "タ"),
+                            LyricsPlus.Syllable(time = 42_884, duration = 208, text = "ル"),
+                            LyricsPlus.Syllable(time = 43_092, duration = 0, text = " "),
+                            LyricsPlus.Syllable(time = 43_092, duration = 433, text = "誰"),
+                            LyricsPlus.Syllable(time = 43_525, duration = 207, text = "よ"),
+                            LyricsPlus.Syllable(time = 43_732, duration = 232, text = "り"),
+                            LyricsPlus.Syllable(time = 43_964, duration = 480, text = "も"),
+                        ),
+                    ),
+                ),
+            ),
+        ).sung()
+
+        assertEquals("絶望的", lines[0].text)
+        assertEquals(listOf("絶", "望", "的"), lines[0].words.map { it.text })
+        assertEquals(listOf(0..0, 1..1, 2..2), lines[0].wordSpans)
+        assertEquals("センチメンタル 誰よりも", lines[1].text)
+        assertEquals(
+            listOf(0..0, 1..1, 2..2, 3..3, 4..4, 5..5, 6..6, 8..8, 9..9, 10..10, 11..11),
+            lines[1].wordSpans,
+        )
+    }
+
+    @Test
+    fun `lyricsplus joins unspaced syllables without spaces when line text is missing`() {
+        val line = LyricsPlus.parse(
+            LyricsPlus.Response(
+                type = "Word",
+                lyrics = listOf(
+                    LyricsPlus.Line(
+                        time = 1_000,
+                        duration = 1_000,
+                        syllabus = listOf(
+                            LyricsPlus.Syllable(time = 1_000, duration = 200, text = "絶"),
+                            LyricsPlus.Syllable(time = 1_200, duration = 200, text = "望"),
+                            LyricsPlus.Syllable(time = 1_400, duration = 300, text = "的"),
+                        ),
+                    ),
+                ),
+            ),
+        ).sung().single()
+
+        assertEquals("絶望的", line.text)
+        assertEquals(listOf("絶", "望", "的"), line.words.map { it.text })
+    }
+
+    @Test
+    fun `enhanced lrc keeps japanese text without spaces between word stamps`() {
+        val line = EnhancedLrc.parse(
+            "[00:01.00]<00:01.00>絶<00:01.20>望<00:01.40>的",
+        ).sung().single()
+
+        assertEquals("絶望的", line.text)
+        assertEquals(listOf("絶", "望", "的"), line.words.map { it.text })
+        assertEquals(listOf(0..0, 1..1, 2..2), line.wordSpans)
+    }
+
+    @Test
+    fun `ttml keeps japanese spans together without inserting spaces`() {
+        val lines = TtmlLyrics.parse(
+            """
+            <tt><body><div>
+              <p begin="1.0" end="2.0">
+                <span begin="1.0" end="1.2">絶</span>
+                <span begin="1.2" end="1.4">望</span>
+                <span begin="1.4" end="2.0">的</span>
+              </p>
+              <p begin="2.0" end="3.0">
+                <span begin="2.0" end="2.5">近く</span> <span begin="2.5" end="3.0">too</span>
+              </p>
+            </div></body></tt>
+            """.trimIndent(),
+        ).sung()
+
+        assertEquals("絶望的", lines[0].text)
+        assertEquals(listOf("絶", "望", "的"), lines[0].words.map { it.text })
+        assertEquals("近く too", lines[1].text)
+    }
+
     // ---- Instrumental breaks -------------------------------------------------
 
     private fun lineSynced(vararg rows: Triple<Long, Long?, String>) = LyricsPlus.parse(

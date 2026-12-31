@@ -15,6 +15,7 @@ object EnhancedLrc {
 
     private val LINE = Regex("""^\[(\d{1,3}):(\d{2})[.:](\d{2,3})](.*)$""")
     private val WORD = Regex("""<(\d{1,3}):(\d{2})[.:](\d{2,3})>([^<]*)""")
+    private val WORD_STAMP = Regex("""<\d{1,3}:\d{2}[.:]\d{2,3}>""")
 
     /** Empty when [lrc] carries no word stamps — the caller can then fall back. */
     fun parse(lrc: String): List<LyricLine> {
@@ -22,10 +23,11 @@ object EnhancedLrc {
         val rows = lrcRows(lrc) { LINE.matches(it.trim()) }
             .mapNotNull { row ->
                 val match = LINE.matchEntire(row.line.trim()) ?: return@mapNotNull null
+                val body = match.groupValues[4]
                 Row(
                     timeMs = stamp(match.groupValues[1], match.groupValues[2], match.groupValues[3]),
-                    words = WORD.findAll(match.groupValues[4]).toList(),
-                    plain = match.groupValues[4].trim(),
+                    words = WORD.findAll(body).toList(),
+                    text = decodeEntities(body.replace(WORD_STAMP, "")).trim(),
                     backgrounds = row.backgrounds,
                 )
             }
@@ -36,11 +38,10 @@ object EnhancedLrc {
 
         return rows.mapIndexedNotNull { index, row ->
             if (row.words.isEmpty()) {
-                val text = decodeEntities(row.plain)
-                return@mapIndexedNotNull if (text.isEmpty()) {
+                return@mapIndexedNotNull if (row.text.isEmpty()) {
                     null
                 } else {
-                    LyricLine(row.timeMs, text).withBackgroundRows(row.backgrounds)
+                    LyricLine(row.timeMs, row.text).withBackgroundRows(row.backgrounds)
                 }
             }
             // A word runs until the next one starts; the last runs until the
@@ -60,7 +61,7 @@ object EnhancedLrc {
             if (words.isEmpty()) return@mapIndexedNotNull null
             LyricLine(
                 timeMs = minOf(row.timeMs, words.first().startMs),
-                text = words.joinToString(" ") { it.text },
+                text = timedLineText(row.text, words),
                 words = words,
             ).withBackgroundRows(row.backgrounds)
         }.withInstrumentalGaps()
@@ -69,7 +70,7 @@ object EnhancedLrc {
     private class Row(
         val timeMs: Long,
         val words: List<MatchResult>,
-        val plain: String,
+        val text: String,
         val backgrounds: List<String>,
     )
 

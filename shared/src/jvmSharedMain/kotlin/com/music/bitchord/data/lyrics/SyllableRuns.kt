@@ -71,6 +71,47 @@ internal fun wordsFromRuns(runs: List<TimedRun>, spacingIsExplicit: Boolean = fa
 }
 
 /**
+ * The display text for a timed line when the source also supplied its own
+ * line text, as LyricsPlus and Enhanced LRC both do.
+ *
+ * The source's text wins whenever it says anything more than the words
+ * concatenated: it keeps spaces the writer put between Japanese phrases and
+ * untimed punctuation that has no word of its own. When it is only the words
+ * run together — a line with no spaces at all — [joinForDisplay] decides the
+ * separators: spaces between Latin words, none between Japanese syllables.
+ */
+internal fun timedLineText(original: String?, words: List<LyricWord>): String {
+    val source = original?.trim().orEmpty()
+    if (source.isNotEmpty() && source != words.joinToString("") { it.text }) return source
+    return words.joinForDisplay()
+}
+
+/**
+ * Joins timed words back into display text without inventing spaces between
+ * scripts written without them.
+ *
+ * Han, kana and Thai syllables are separate words for timing, but a line of
+ * Japanese must not turn into "絶 望 的" just because its characters carry
+ * their own timings. Latin words keep the space between them; a boundary
+ * between two unspaced-script words is concatenated, and a Latin/Japanese
+ * boundary keeps its space.
+ */
+internal fun List<LyricWord>.joinForDisplay(): String = buildString {
+    this@joinForDisplay.forEachIndexed { index, word ->
+        if (index > 0) {
+            val previous = this@joinForDisplay[index - 1].text.lastOrNull()
+            val next = word.text.firstOrNull()
+            if (previous != null && next != null &&
+                !(previous.isUnspacedScript() && next.isUnspacedScript())
+            ) {
+                append(' ')
+            }
+        }
+        append(word.text)
+    }
+}
+
+/**
  * [this] without the stamps that only close the run before them.
  *
  * BetterLyrics-style LRC states both ends of every syllable, so between two
