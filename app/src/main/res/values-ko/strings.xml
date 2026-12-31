@@ -1125,6 +1125,12 @@
     <string name="loudness_normalization">체감 음량 평준화</string>
 
     <string name="loudness_normalization_subtitle">모든 음악의 체감 음량을 같게 조절합니다</string>
+    <string name="replay_gain">ReplayGain</string>
+    <string name="replay_gain_subtitle">Uses ReplayGain tags when available, otherwise streaming loudness</string>
+    <string name="replay_gain_track">Track</string>
+    <string name="replay_gain_album">Album</string>
+    <string name="replay_gain_fallback">ReplayGain (fallback)</string>
+    <string name="replay_gain_peak_limited">Peak limited</string>
     <string name="loudness_off_on_speaker">휴대전화 스피커에서 비활성화</string>
 
     <string name="loudness_target">목표 체감 음량</string>

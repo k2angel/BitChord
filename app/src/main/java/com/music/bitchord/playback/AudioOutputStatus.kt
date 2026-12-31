@@ -34,6 +34,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * - Exact fallback reason and explanation if fallback occurred
  * - Downstream system mixer sample rate (e.g. 48 kHz AudioFlinger)
  */
+/** Source of the loudness gain currently applied by the DSP chain. */
+enum class LoudnessSource {
+    YOUTUBE,
+    REPLAY_GAIN_TRACK,
+    REPLAY_GAIN_ALBUM,
+    REPLAY_GAIN_FALLBACK,
+}
+
 object AudioOutputStatus {
     data class Snapshot(
         val sink: String = "AudioTrack",
@@ -115,6 +123,10 @@ object AudioOutputStatus {
         val loudnessGainDb: Float? = null,
         /** YouTube's own normalization figure for the playing track, in dB, when known. */
         val loudnessLufs: Float? = null,
+        /** Where the applied loudness gain came from, when one is active. */
+        val loudnessSource: LoudnessSource? = null,
+        /** Whether ReplayGain's peak value capped the gain to prevent clipping. */
+        val loudnessPeakLimited: Boolean = false,
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
@@ -156,7 +168,9 @@ object AudioOutputStatus {
                 outputExact == other.outputExact &&
                 outputExactDetail == other.outputExactDetail &&
                 loudnessGainDb == other.loudnessGainDb &&
-                loudnessLufs == other.loudnessLufs
+                loudnessLufs == other.loudnessLufs &&
+                loudnessSource == other.loudnessSource &&
+                loudnessPeakLimited == other.loudnessPeakLimited
         }
 
         override fun hashCode(): Int {
@@ -198,6 +212,8 @@ object AudioOutputStatus {
             result = 31 * result + (outputExactDetail?.hashCode() ?: 0)
             result = 31 * result + (loudnessGainDb?.hashCode() ?: 0)
             result = 31 * result + (loudnessLufs?.hashCode() ?: 0)
+            result = 31 * result + (loudnessSource?.hashCode() ?: 0)
+            result = 31 * result + loudnessPeakLimited.hashCode()
             return result
         }
     }
@@ -352,6 +368,8 @@ object AudioOutputStatus {
             outputExactDetail = null,
             loudnessGainDb = null,
             loudnessLufs = null,
+            loudnessSource = null,
+            loudnessPeakLimited = false,
         )
     }
 
@@ -388,10 +406,22 @@ object AudioOutputStatus {
      * "nothing" — off, or YouTube offered no figure for this track — and are
      * what the readout shows as inactive.
      */
-    fun publishLoudness(gainDb: Float?, lufs: Float?) {
+    fun publishLoudness(
+        gainDb: Float?,
+        lufs: Float?,
+        source: LoudnessSource? = null,
+        peakLimited: Boolean = false,
+    ) {
         val snapshot = current.value
-        if (snapshot.loudnessGainDb == gainDb && snapshot.loudnessLufs == lufs) return
-        current.value = snapshot.copy(loudnessGainDb = gainDb, loudnessLufs = lufs)
+        if (snapshot.loudnessGainDb == gainDb && snapshot.loudnessLufs == lufs &&
+            snapshot.loudnessSource == source && snapshot.loudnessPeakLimited == peakLimited
+        ) return
+        current.value = snapshot.copy(
+            loudnessGainDb = gainDb,
+            loudnessLufs = lufs,
+            loudnessSource = source,
+            loudnessPeakLimited = peakLimited,
+        )
     }
 
     fun publishAudioTrack(encoding: Int, sampleRateHz: Int, bufferSize: Int? = null) {

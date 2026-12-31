@@ -6,6 +6,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.music.bitchord.data.model.ArtistRef
+import com.music.bitchord.data.model.ReplayGain
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.locks.ReentrantLock
@@ -37,6 +38,7 @@ data class SubSongRow(
     val played: String?,
     val comment: String = "",
     val artistCredits: String? = null,
+    val replayGain: ReplayGain? = null,
 )
 
 data class SubAlbumRow(
@@ -112,6 +114,9 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 starred INTEGER NOT NULL DEFAULT 0, playCount INTEGER NOT NULL DEFAULT 0,
                 created TEXT, path TEXT, played TEXT, comment TEXT NOT NULL DEFAULT '',
                 artistCredits TEXT,
+                replayGainTrack REAL, replayGainAlbum REAL,
+                replayGainTrackPeak REAL, replayGainAlbumPeak REAL,
+                replayGainBase REAL, replayGainFallback REAL,
                 PRIMARY KEY(generation, id))""",
         )
         db.execSQL(
@@ -218,6 +223,15 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                     PRIMARY KEY(server, songId))""",
             )
             db.execSQL("CREATE INDEX idx_pending_plays_start ON subsonic_pending_plays(startMs)")
+        }
+        if (oldVersion < 9) {
+            // OpenSubsonic ReplayGain fields, filled on the next sync.
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainTrack REAL")
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainAlbum REAL")
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainTrackPeak REAL")
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainAlbumPeak REAL")
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainBase REAL")
+            db.execSQL("ALTER TABLE songs ADD COLUMN replayGainFallback REAL")
             createEffectiveViews(db)
         }
     }
@@ -244,7 +258,10 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                     THEN p.pendingPlayedIso
                     ELSE s.played
                 END AS played,
-                s.comment, s.artistCredits
+                s.comment, s.artistCredits,
+                s.replayGainTrack, s.replayGainAlbum,
+                s.replayGainTrackPeak, s.replayGainAlbumPeak,
+                s.replayGainBase, s.replayGainFallback
             FROM songs s
             LEFT JOIN (
                 SELECT p.songId, COUNT(*) AS pendingCount,
@@ -631,8 +648,10 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         val sql = """INSERT OR ${if (replace) "REPLACE" else "IGNORE"} INTO songs(
             generation,id,title,artist,artistId,album,albumId,coverArt,duration,track,disc,
             year,genre,suffix,bitRate,size,contentType,musicBrainzId,albumMusicBrainzId,
-            starred,playCount,created,path,played,comment,artistCredits
-        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
+            starred,playCount,created,path,played,comment,artistCredits,
+            replayGainTrack,replayGainAlbum,replayGainTrackPeak,replayGainAlbumPeak,
+            replayGainBase,replayGainFallback
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""
         val stmt = db.compileStatement(sql)
         try {
             rows.forEach { r ->
@@ -663,6 +682,13 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 bindNullable(stmt, 24, r.played)
                 stmt.bindString(25, r.comment.take(SUBSONIC_COMMENT_LIMIT))
                 bindNullable(stmt, 26, r.artistCredits)
+                val gain = r.replayGain
+                bindNullable(stmt, 27, gain?.trackGainDb)
+                bindNullable(stmt, 28, gain?.albumGainDb)
+                bindNullable(stmt, 29, gain?.trackPeak)
+                bindNullable(stmt, 30, gain?.albumPeak)
+                bindNullable(stmt, 31, gain?.baseGainDb)
+                bindNullable(stmt, 32, gain?.fallbackGainDb)
                 stmt.executeInsert()
             }
         } finally {
@@ -861,9 +887,13 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
         if (value == null) stmt.bindNull(index) else stmt.bindString(index, value)
     }
 
+    private fun bindNullable(stmt: android.database.sqlite.SQLiteStatement, index: Int, value: Double?) {
+        if (value == null) stmt.bindNull(index) else stmt.bindDouble(index, value)
+    }
+
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 8
+        private const val VERSION = 9
         private const val MAX_PENDING_PLAYS = 500
     }
 }
@@ -925,6 +955,14 @@ internal fun Cursor.toSongRow(): SubSongRow = SubSongRow(
     played = getStringOrNull("played"),
     comment = getStringOrNull("comment").orEmpty(),
     artistCredits = getStringOrNull("artistCredits"),
+    replayGain = ReplayGain(
+        trackGainDb = getDoubleOrNull("replayGainTrack"),
+        albumGainDb = getDoubleOrNull("replayGainAlbum"),
+        trackPeak = getDoubleOrNull("replayGainTrackPeak"),
+        albumPeak = getDoubleOrNull("replayGainAlbumPeak"),
+        baseGainDb = getDoubleOrNull("replayGainBase"),
+        fallbackGainDb = getDoubleOrNull("replayGainFallback"),
+    ).takeUnless { it.isEmpty },
 )
 
 internal fun Cursor.toAlbumRow(): SubAlbumRow = SubAlbumRow(
@@ -975,4 +1013,9 @@ internal fun Cursor.toPlaylistRow(): SubPlaylistRow = SubPlaylistRow(
 internal fun Cursor.getStringOrNull(column: String): String? {
     val index = getColumnIndexOrThrow(column)
     return if (isNull(index)) null else getString(index)
+}
+
+internal fun Cursor.getDoubleOrNull(column: String): Double? {
+    val index = getColumnIndexOrThrow(column)
+    return if (isNull(index)) null else getDouble(index)
 }

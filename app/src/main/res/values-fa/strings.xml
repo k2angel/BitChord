@@ -1158,6 +1158,12 @@
     <string name="bit_perfect_status_unavailable">برای این قطعه در دسترس نیست (%1$s)</string>
     <string name="loudness_normalization">یکسان‌سازی بلندی صدا</string>
     <string name="loudness_normalization_subtitle">بلندی صدای همهٔ قطعات را در یک سطح تنظیم می‌کند</string>
+    <string name="replay_gain">ReplayGain</string>
+    <string name="replay_gain_subtitle">Uses ReplayGain tags when available, otherwise streaming loudness</string>
+    <string name="replay_gain_track">Track</string>
+    <string name="replay_gain_album">Album</string>
+    <string name="replay_gain_fallback">ReplayGain (fallback)</string>
+    <string name="replay_gain_peak_limited">Peak limited</string>
     <string name="loudness_off_on_speaker">غیرفعال روی بلندگوی گوشی</string>
     <string name="loudness_target">بلندی هدف</string>
     <string name="loudness_target_subtitle">صدای آرام‌تر مناسب هدفون است؛ صدای بلندتر مناسب خودرو یا بلندگوی گوشی</string>

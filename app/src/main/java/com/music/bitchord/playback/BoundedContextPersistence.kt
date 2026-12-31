@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.PlaybackSourceType
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.data.model.ReplayGain
 import com.music.bitchord.data.model.Song
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -481,6 +482,7 @@ object BoundedContextPersistence {
         val playbackSourceType: String? = null,
         val playbackSourceId: String? = null,
         val albumMusicBrainzId: String? = null,
+        val replayGain: ReplayGain? = null,
     ) {
         fun toSong(): Song? {
             if (videoId.isBlank()) return null
@@ -516,6 +518,7 @@ object BoundedContextPersistence {
                 playbackSourceType = sourceType,
                 playbackSourceId = playbackSourceId,
                 albumMusicBrainzId = albumMusicBrainzId,
+                replayGain = replayGain,
             )
         }
 
@@ -547,6 +550,7 @@ object BoundedContextPersistence {
                 playbackSourceType = song.playbackSourceType?.name,
                 playbackSourceId = song.playbackSourceId,
                 albumMusicBrainzId = song.albumMusicBrainzId,
+                replayGain = song.replayGain,
             )
         }
     }

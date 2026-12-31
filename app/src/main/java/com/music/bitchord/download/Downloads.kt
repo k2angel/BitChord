@@ -17,6 +17,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.music.bitchord.data.innertube.StreamResolver
 import com.music.bitchord.data.model.DownloadedCollectionInfo
+import com.music.bitchord.data.model.ReplayGain
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.DownloadQuality
@@ -866,6 +867,7 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            replayGain = asked.replayGain,
         )
         val metaFetched = SavedSongMetadata(
             videoId = fetched.videoId,
@@ -877,6 +879,7 @@ object Downloads {
             uri = uri.toString(),
             downloadFormat = downloadFormat,
             dateAddedSeconds = dateAddedSeconds,
+            replayGain = fetched.replayGain ?: asked.replayGain,
         )
         record(
             saved = { it + ids.associateWith { id -> uri.toString() } },
@@ -956,6 +959,7 @@ object Downloads {
                         downloadFormat = downloadFormat,
                         localDateAddedSeconds = dateAddedSeconds,
                         localDateModifiedSeconds = dateModifiedSeconds,
+                        replayGain = meta.replayGain,
                     )
                 )
             } else {
@@ -1035,6 +1039,7 @@ object Downloads {
                     downloadFormat = meta.downloadFormat ?: legacyYoutubeDownloadBadge(context, uri),
                     localDateAddedSeconds = dateAddedSeconds,
                     localDateModifiedSeconds = dateModifiedSeconds,
+                    replayGain = meta.replayGain,
                 )
             }
         }
@@ -1887,6 +1892,8 @@ internal data class SavedSongMetadata(
     val downloadFormat: String? = null,
     /** Stable creation time for downloads that MediaStore does not index. */
     val dateAddedSeconds: Long? = null,
+    /** ReplayGain from the catalog row, retained for offline playback metadata. */
+    val replayGain: ReplayGain? = null,
 )
 
 /**

@@ -1,6 +1,7 @@
 package com.music.bitchord.data.settings
 
 import com.music.bitchord.data.model.HomeLayout
+import com.music.bitchord.data.model.ReplayGainMode
 import com.music.bitchord.data.webdav.update
 import com.music.bitchord.ui.components.VideoThumbnails
 import com.music.bitchord.ui.haptics.HapticsSettings
@@ -410,6 +411,14 @@ object AppSettings {
 
     /** Skip loudness normalization while the active output is the phone's own speaker. */
     val loudnessOffOnSpeaker = MutableStateFlow(true)
+
+    /**
+     * Which ReplayGain value to apply when a track carries ReplayGain data.
+     * Track gain levels every song on its own; album gain preserves an album's
+     * internal loudness balance. Track is the default, as for most queues of
+     * tracks from different releases.
+     */
+    val replayGainMode = MutableStateFlow(ReplayGainMode.TRACK)
 
     /**
      * Whether a source offering a Dolby Atmos rendition is allowed to serve it.
@@ -1308,6 +1317,9 @@ object AppSettings {
         convertForLimitedDac.value = prefs.getBoolean(KEY_CONVERT_FOR_LIMITED_DAC, false)
         loudnessNormalization.value = prefs.getBoolean(KEY_LOUDNESS_NORMALIZATION, true)
         loudnessOffOnSpeaker.value = prefs.getBoolean(KEY_LOUDNESS_OFF_ON_SPEAKER, true)
+        replayGainMode.value = prefs.getString(KEY_REPLAY_GAIN_MODE, null)
+            ?.let { saved -> ReplayGainMode.entries.firstOrNull { it.name == saved } }
+            ?: ReplayGainMode.TRACK
         dolbyAtmos.value = prefs.getBoolean(KEY_DOLBY_ATMOS, true)
         directSourceStream.value = prefs.getBoolean(KEY_DIRECT_SOURCE_STREAM, false)
         youtubePremiumAudio.value = prefs.getBoolean(KEY_YOUTUBE_PREMIUM_AUDIO, false)
@@ -2418,6 +2430,11 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_LOUDNESS_NORMALIZATION, value).apply()
     }
 
+    fun setReplayGainMode(value: ReplayGainMode) {
+        replayGainMode.value = value
+        prefs.edit().putString(KEY_REPLAY_GAIN_MODE, value.name).apply()
+    }
+
     fun setSyncDownloadedPlaylists(value: Boolean) {
         syncDownloadedPlaylists.value = value
         prefs.edit().putBoolean(KEY_SYNC_DOWNLOADED_PLAYLISTS, value).apply()
@@ -2946,6 +2963,7 @@ object AppSettings {
     private const val KEY_CONVERT_FOR_LIMITED_DAC = "convert_for_limited_dac"
     private const val KEY_LOUDNESS_NORMALIZATION = "loudness_normalization"
     private const val KEY_LOUDNESS_OFF_ON_SPEAKER = "loudness_off_on_speaker"
+    private const val KEY_REPLAY_GAIN_MODE = "replay_gain_mode"
     private const val KEY_DOLBY_ATMOS = "dolby_atmos"
     private const val KEY_DIRECT_SOURCE_STREAM = "direct_source_stream"
     private const val KEY_YOUTUBE_PREMIUM_AUDIO = "youtube_premium_audio"

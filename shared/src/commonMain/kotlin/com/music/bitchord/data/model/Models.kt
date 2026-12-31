@@ -160,6 +160,8 @@ data class Song(
     val coverArtId: String? = null,
     /** MIME type of the source stream/file when known (used for Cast). */
     val streamContentType: String? = null,
+    /** ReplayGain metadata from OpenSubsonic or the audio file's tags. */
+    val replayGain: ReplayGain? = null,
 ) {
     /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
     val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY

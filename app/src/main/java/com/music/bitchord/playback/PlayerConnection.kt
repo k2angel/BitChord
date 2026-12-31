@@ -283,6 +283,7 @@ fun Song.toSongBundle(): Bundle = bundleOf(
     "isExplicit" to (isExplicit ?: false),
     "queueTier" to queueTier.name,
     "queueEntryId" to queueEntryId,
+    "replayGain" to replayGain?.toExtraString(),
     // `bundleOf` has no overload for a list of strings, so the two halves of
     // the credits go in afterwards.
 ).apply {
@@ -318,6 +319,7 @@ fun songFromBundle(b: Bundle): Song {
         isExplicit = if (b.containsKey("isExplicit")) b.getBoolean("isExplicit") else null,
         queueTier = queueTier,
         queueEntryId = b.getString("queueEntryId"),
+        replayGain = replayGainFromExtraString(b.getString("replayGain")),
     )
 }
 
@@ -647,6 +649,7 @@ fun MediaItem.toSong() = Song(
     localPath = mediaMetadata.extras?.getString(EXTRA_LOCAL_PATH),
     streamContentType = mediaMetadata.extras?.getString(EXTRA_STREAM_CONTENT_TYPE),
     albumMusicBrainzId = mediaMetadata.extras?.getString(EXTRA_ALBUM_MUSIC_BRAINZ_ID),
+    replayGain = replayGainFromExtraString(mediaMetadata.extras?.getString(EXTRA_REPLAY_GAIN)),
 )
 
 internal val mediaItemTiers = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, QueueTier>())
@@ -753,6 +756,7 @@ internal const val EXTRA_EXPLICIT = "bitchord.explicit"
 private const val EXTRA_SOURCE_QUALITY = "bitchord.sourceQuality"
 private const val EXTRA_STREAM_CONTENT_TYPE = "bitchord.streamContentType"
 private const val EXTRA_ALBUM_MUSIC_BRAINZ_ID = "bitchord.albumMusicBrainzId"
+private const val EXTRA_REPLAY_GAIN = "bitchord.replayGain"
 private const val EXTRA_SOURCE_HI_RES = "bitchord.sourceHiRes"
 private const val EXTRA_IS_VIDEO = "bitchord.isVideo"
 private const val EXTRA_VIDEO_ORIGIN = "bitchord.isVideoOrigin"
@@ -884,6 +888,8 @@ fun Song.toMediaItem(): MediaItem {
         // reach.
         else -> "bitchord://watch?v=$videoId${matchQuery()}"
     }
+    val replayGainExtra = replayGain?.takeUnless { it.isEmpty }
+    val hasReplayGain = replayGainExtra != null
     return MediaItem.Builder()
         .setMediaId(videoId)
         .setUri(resolvePlaybackUri(uriString, localPath))
@@ -937,7 +943,8 @@ fun Song.toMediaItem(): MediaItem {
                     artistId != null || albumId != null || setVideoId != null ||
                     isExplicit != null || isVideo || isVideoOrigin || isPodcast || radioName != null ||
                     sourceQuality != null || streamContentType != null || albumMusicBrainzId != null ||
-                    playbackSource != null || playbackSourceType != null || playbackSourceId != null
+                    hasReplayGain || playbackSource != null || playbackSourceType != null ||
+                    playbackSourceId != null
                 ) {
                     setExtras(
                         bundleOf(
@@ -962,6 +969,7 @@ fun Song.toMediaItem(): MediaItem {
                             EXTRA_SOURCE_HI_RES to sourceHiRes,
                             EXTRA_STREAM_CONTENT_TYPE to streamContentType,
                             EXTRA_ALBUM_MUSIC_BRAINZ_ID to albumMusicBrainzId,
+                            EXTRA_REPLAY_GAIN to replayGainExtra?.toExtraString(),
                         ),
                     )
                 }
@@ -972,6 +980,7 @@ fun Song.toMediaItem(): MediaItem {
     .also { item ->
         queueEntryId?.let { mediaItemEntryIds[item] = it }
         mediaItemTiers[item] = queueTier
+        replayGainExtra?.let { ReplayGainStore.remember(videoId, it) }
     }
 }
 

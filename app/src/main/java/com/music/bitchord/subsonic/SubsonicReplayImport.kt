@@ -136,6 +136,7 @@ object SubsonicReplayImport {
             trackNumber = track.takeIf { it > 0 },
             albumMusicBrainzId = albumMusicBrainzId,
             coverArtId = coverArt,
+            replayGain = replayGain,
         )
     }
 }
