@@ -5,6 +5,7 @@ import com.music.bitchord.data.discord.DiscordPresencePublisher
 import com.my.kizzy.rpc.KizzyRPC
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DiscordPresencePublisherTest {
     private fun presence(songId: String) =
         DiscordPresence(
@@ -58,9 +60,9 @@ class DiscordPresencePublisherTest {
         publisher.show(presence("three"))
         releaseFirst.complete(Unit)
         advanceUntilIdle()
+        scope.cancel()
 
         assertEquals(listOf("one", "three"), sent)
-        scope.cancel()
     }
 
     @Test
@@ -84,9 +86,9 @@ class DiscordPresencePublisherTest {
         publisher.clear()
         releaseFirst.complete(Unit)
         advanceUntilIdle()
+        scope.cancel()
 
         assertEquals(listOf("show:one", "clear"), events)
-        scope.cancel()
     }
 
     @Test
@@ -112,9 +114,9 @@ class DiscordPresencePublisherTest {
         publisher.show(presence("three"))
         releaseFirst.complete(Unit)
         advanceUntilIdle()
+        scope.cancel()
 
         assertEquals(listOf("one", "three"), sent)
-        scope.cancel()
     }
 
     @Test
@@ -135,11 +137,12 @@ class DiscordPresencePublisherTest {
             )
 
         publisher.show(presence("bad"))
+        advanceUntilIdle()
         publisher.show(presence("good"))
         advanceUntilIdle()
+        scope.cancel()
 
         assertTrue(errors.contains("boom"))
         assertEquals(listOf("good"), sent)
-        scope.cancel()
     }
 }
