@@ -8,4 +8,6 @@ internal object ArtworkCache {
     suspend fun getOrFetch(key: String, fetch: suspend () -> String?): String? {
         return cache[key] ?: fetch()?.also { cache[key] = it }
     }
+
+    fun peek(key: String): String? = cache[key]
 }

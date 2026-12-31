@@ -135,6 +135,9 @@ import com.music.bitchord.auth.SignedIn
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.discord.DiscordCoverArt
+import com.music.bitchord.data.discord.DiscordPresence
+import com.music.bitchord.data.discord.DiscordPresencePublisher
 import com.music.bitchord.data.discord.DiscordRPC
 import com.music.bitchord.data.discord.discordAudioQualityLine
 import com.music.bitchord.data.innertube.PlaybackTracker
@@ -1018,13 +1021,20 @@ class PlaybackService : MediaLibraryService() {
     private var discordRpc: DiscordRPC? = null
 
     /**
-     * The in-flight presence push. Held so the next one can cancel it: the
-     * pushes hit the network — the artwork has to be mirrored onto Discord's CDN
-     * before the activity can name it — and a skipped-through queue would
-     * otherwise land its presences in whatever order the requests happened to
-     * finish in, leaving the profile on a track the listener passed seconds ago.
+     * The in-flight Cover Art Archive lookup for the current presence.
+     *
+     * Artwork is deliberately resolved after the initial activity is sent:
+     * waiting for the Cover Art Archive URL (and Discord's external-asset
+     * registration) used to leave the profile blank for seconds on every
+     * track. The token invalidates a completion if the track or session moved
+     * on while it was resolving.
      */
-    private var discordUpdateJob: Job? = null
+    private var discordArtworkJob: Job? = null
+    private var discordArtworkSongId: String? = null
+    private var discordPresenceToken: Long = 0L
+
+    /** Latest base activity, so an artwork-only update keeps newer text/timestamps. */
+    private var discordLatestPresence: DiscordPresence? = null
 
     /**
      * Whether a presence has been published and not yet taken down.
@@ -1037,6 +1047,27 @@ class PlaybackService : MediaLibraryService() {
     private var discordPresenceUp = false
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    /** Latest-wins, serialized sender shared by all Discord presence updates. */
+    private val discordPresencePublisher =
+        DiscordPresencePublisher(
+            scope = scope,
+            send = { presence ->
+                discordRpc?.publish(presence)?.onFailure {
+                    TrackLog.d(
+                        "BitChord",
+                        "Discord presence failed: ${it.message}",
+                        about = presence.songId,
+                    )
+                }
+            },
+            clear = {
+                discordRpc?.let { rpc -> runCatching { rpc.close() } }
+            },
+            onError = { failure ->
+                TrackLog.d("BitChord", "Discord presence failed: ${failure.message}")
+            },
+        )
 
     /** Canonical context owner for the active local bounded album/playlist. */
     private val boundedContextRegistry = ContextRegistry { snapshot ->
@@ -9416,10 +9447,10 @@ class PlaybackService : MediaLibraryService() {
                     // Torn down before anything is built, so switching accounts
                     // can't leave the old one's socket up publishing under a
                     // profile the user has just disconnected.
-                    discordUpdateJob?.cancel()
+                    val wasUp = discordPresenceUp
+                    discordPresenceUp = false
+                    resetDiscordPresenceSession()
                     discordRpc?.let { rpc ->
-                        val wasUp = discordPresenceUp
-                        discordPresenceUp = false
                         // On IO, not on this collector's main thread: the
                         // teardown closes a socket, and closing one gracefully
                         // — which is what flushes the presence-clear queued on
@@ -9528,18 +9559,33 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /**
+     * Drops queued/in-flight Discord work when the RPC instance itself is
+     * being replaced or the service is going away.
+     */
+    private fun resetDiscordPresenceSession() {
+        discordPresencePublisher.reset()
+        discordArtworkJob?.cancel()
+        discordArtworkJob = null
+        discordArtworkSongId = null
+        discordPresenceToken++
+        discordLatestPresence = null
+    }
+
+    /**
      * Publishes the track [exoPlayer] is on as the user's Discord presence.
      *
-     * A no-op with no connection, which is the ordinary case — most people will
-     * never connect an account, and this is called from the middle of every
-     * track change.
+     * The activity goes out immediately with whatever artwork is already
+     * cached (usually none); the Cover Art Archive lookup and Discord's
+     * external-asset registration run afterwards and update the same activity
+     * when they finish.
      */
     private fun pushDiscordPresence(exoPlayer: ExoPlayer) {
         val rpc = discordRpc ?: return
         val song = exoPlayer.currentMediaItem?.toSong() ?: return
-        // Read on the main thread, before the push is handed to IO: by the time
-        // a coroutine gets to run, the queue may have moved on, and ExoPlayer's
-        // state is only legal to read from the thread it was built on.
+        // Read on the main thread, before the push is handed to the sender: by
+        // the time a coroutine gets to run, the queue may have moved on, and
+        // ExoPlayer's state is only legal to read from the thread it was built
+        // on.
         val positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
         val durationMs = exoPlayer.duration.takeIf { it > 0 } ?: 0L
         // The listener's own rate, not the player's instantaneous one.
@@ -9557,10 +9603,18 @@ class PlaybackService : MediaLibraryService() {
         val audioQuality = discordAudioQualityLine(NerdStats.current.value)
             .takeIf { AppSettings.discordShowAudioQuality.value }
 
-        discordUpdateJob?.cancel()
-        discordPresenceUp = true
-        discordUpdateJob = scope.launch(Dispatchers.IO) {
-            rpc.updateSong(
+        if (discordLatestPresence?.songId != song.videoId) {
+            discordPresenceToken++
+            discordPresencePublisher.reset()
+            discordArtworkJob?.cancel()
+            discordArtworkJob = null
+            discordArtworkSongId = null
+        }
+
+        val cachedCover = DiscordCoverArt.cachedUrl(song)
+        val coverNow = cachedCover?.takeIf { rpc.cachedExternalAsset(it) != null }
+        val presence =
+            rpc.buildPresence(
                 song = song,
                 currentPlaybackTimeMillis = positionMs,
                 durationMillis = durationMs,
@@ -9574,9 +9628,54 @@ class PlaybackService : MediaLibraryService() {
                 activityType = AppSettings.discordActivityType.value,
                 activityName = AppSettings.discordActivityName.value,
                 audioQuality = audioQuality,
-            ).onFailure {
-                TrackLog.d("BitChord", "Discord presence failed: ${it.message}", about = song.videoId)
+                coverUrl = coverNow,
+            )
+
+        discordPresenceUp = true
+        discordLatestPresence = presence
+        discordPresencePublisher.show(presence)
+
+        if (
+            coverNow == null &&
+            DiscordCoverArt.hasLookup(song) &&
+            (cachedCover != null || !DiscordCoverArt.isResolved(song))
+        ) {
+            scheduleDiscordArtwork(song, discordPresenceToken)
+        }
+    }
+
+    /**
+     * Resolves public cover art for [song] and re-sends the latest activity
+     * with it. The lookup never blocks the initial presence.
+     */
+    private fun scheduleDiscordArtwork(song: Song, token: Long) {
+        if (discordArtworkJob?.isActive == true && discordArtworkSongId == song.videoId) return
+        val mbid = song.albumMusicBrainzId?.trim()?.takeIf { it.isNotBlank() } ?: return
+        discordArtworkSongId = song.videoId
+        discordArtworkJob = scope.launch {
+            val rpc = discordRpc ?: return@launch
+            val coverUrl = withContext(Dispatchers.IO) { DiscordCoverArt.urlFor(song) }
+            com.music.bitchord.data.DebugLog.d(
+                "DiscordCover",
+                "song=${song.videoId} mbid=$mbid cover=${coverUrl ?: ""}",
+            )
+            if (coverUrl == null) return@launch
+            if (!discordPresenceUp || discordPresenceToken != token) return@launch
+            val prepared =
+                withContext(Dispatchers.IO) {
+                    rpc.prepareCoverArt(coverUrl)
+                }
+            if (!prepared) return@launch
+            if (discordRpc !== rpc || !discordPresenceUp || discordPresenceToken != token) {
+                return@launch
             }
+            val currentSong = player?.currentMediaItem?.toSong()
+            if (currentSong?.videoId != song.videoId) return@launch
+            val latest = discordLatestPresence ?: return@launch
+            if (latest.songId != song.videoId) return@launch
+            val updated = latest.copy(coverUrl = coverUrl)
+            discordLatestPresence = updated
+            discordPresencePublisher.show(updated)
         }
     }
 
@@ -9585,13 +9684,15 @@ class PlaybackService : MediaLibraryService() {
      * for a reconnect. Discord clears the card on an activity-less presence.
      */
     private fun clearDiscordPresence() {
-        val rpc = discordRpc ?: return
+        if (discordRpc == null) return
         if (!discordPresenceUp) return
         discordPresenceUp = false
-        discordUpdateJob?.cancel()
-        discordUpdateJob = scope.launch(Dispatchers.IO) {
-            runCatching { rpc.close() }
-        }
+        discordPresenceToken++
+        discordArtworkJob?.cancel()
+        discordArtworkJob = null
+        discordArtworkSongId = null
+        discordLatestPresence = null
+        discordPresencePublisher.clear()
     }
 
     /**
@@ -9883,6 +9984,7 @@ class PlaybackService : MediaLibraryService() {
             discordRpc = null
             val wasUp = discordPresenceUp
             discordPresenceUp = false
+            resetDiscordPresenceSession()
             CoroutineScope(Dispatchers.IO).launch {
                 withTimeoutOrNull(DISCORD_TEARDOWN_TIMEOUT_MS) {
                     if (wasUp) runCatching { rpc.close() }

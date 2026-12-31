@@ -3,11 +3,31 @@ package com.music.bitchord.data.discord
 import android.content.Context
 import com.music.bitchord.R
 import com.music.bitchord.data.model.Song
-import com.music.bitchord.data.model.artworkAt
-import com.music.bitchord.data.model.youTubeThumbnailFallback
 import com.my.kizzy.rpc.KizzyRPC
 import com.my.kizzy.rpc.RpcImage
 import java.util.Locale
+
+/**
+ * Everything Discord renders for one activity, before artwork is necessarily
+ * known. Kept immutable so an artwork-only update can copy it and preserve the
+ * exact timestamps and text of the current presence.
+ */
+data class DiscordPresence(
+    val songId: String,
+    val albumMusicBrainzId: String?,
+    val name: String,
+    val details: String,
+    val state: String,
+    val largeText: String?,
+    val buttons: List<Pair<String, String>>?,
+    val type: KizzyRPC.Type,
+    val statusDisplayType: KizzyRPC.StatusDisplayType,
+    val status: String,
+    val since: Long,
+    val startTime: Long,
+    val endTime: Long,
+    val coverUrl: String? = null,
+)
 
 /**
  * Publishes what's playing to Discord as a Rich Presence activity.
@@ -20,7 +40,7 @@ import java.util.Locale
  * the only way this feature can exist, and it is why the settings screen warns
  * about it before asking for a login.
  *
- * The presence Discord renders from one [updateSong] call:
+ * The presence Discord renders from one [buildPresence] call:
  *
  * ```
  *   Listening to BitChord          <- activityName, or the app's own name
@@ -44,7 +64,7 @@ class DiscordRPC(
     superPropertiesBase64 = SuperProperties.superPropertiesBase64,
 ) {
     /**
-     * Pushes [song] to Discord as the current activity.
+     * Builds the activity payload for [song].
      *
      * [currentPlaybackTimeMillis] and [durationMillis] are turned into a
      * start/end timestamp pair rather than a progress value, because Discord
@@ -55,7 +75,7 @@ class DiscordRPC(
      * the wall-clock time left is not the media time left, and a presence that
      * ignored it would finish its countdown while the song was still playing.
      */
-    suspend fun updateSong(
+    fun buildPresence(
         song: Song,
         currentPlaybackTimeMillis: Long,
         durationMillis: Long,
@@ -69,11 +89,11 @@ class DiscordRPC(
         activityType: String = "listening",
         activityName: String = "",
         audioQuality: String? = null,
-    ) = runCatching {
-        val currentTime = System.currentTimeMillis()
-
+        coverUrl: String? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): DiscordPresence {
         val adjustedPlaybackTime = (currentPlaybackTimeMillis / playbackSpeed).toLong()
-        val calculatedStartTime = currentTime - adjustedPlaybackTime
+        val calculatedStartTime = nowMs - adjustedPlaybackTime
 
         val songTitleWithRate = if (playbackSpeed != 1.0f) {
             "${song.title} [${String.format(Locale.ROOT, "%.2fx", playbackSpeed)}]"
@@ -99,43 +119,63 @@ class DiscordRPC(
             else -> Type.LISTENING
         }
 
-        val name = activityName.ifEmpty { appName() }
-
-        val coverUrl = DiscordCoverArt.urlFor(song)
-        com.music.bitchord.data.DebugLog.d(
-            "DiscordCover",
-            "song=${song.videoId} mbid=${song.albumMusicBrainzId} cover=$coverUrl",
-        )
-        setActivity(
-            name = name,
+        return DiscordPresence(
+            songId = song.videoId,
+            albumMusicBrainzId = song.albumMusicBrainzId,
+            name = activityName.ifEmpty { appName() },
             details = songTitleWithRate,
             state = song.artist,
-            detailsUrl = null,
-            // Asked for at a size Discord's own card actually draws — the row
-            // thumbnail our lists use is 160px and reads soft blown up to the
-            // 96dp sleeve in a presence card.
-            //
-            // Discord cannot authenticate against the private Subsonic server,
-            // so it is only ever handed a public Cover Art Archive image keyed
-            // by the album's MusicBrainz release id. Missing/failed covers fall
-            // back to Discord drawing the BitChord application icon.
-            largeImage = coverUrl?.let(RpcImage::ExternalImage),
-            smallImage = null,
             // The card's optional third information line. Kept absent for
             // ordinary lossy streams so Discord only calls attention to a
             // measured premium format.
             largeText = audioQuality,
-            smallText = null,
-            buttons = if (buttonsList.isNotEmpty()) buttonsList else null,
+            buttons = buttonsList.ifEmpty { null },
             type = type,
             statusDisplayType = if (useDetails) StatusDisplayType.DETAILS else StatusDisplayType.STATE,
-            since = currentTime,
-            startTime = calculatedStartTime,
-            endTime = currentTime + adjustedRemainingDuration,
-            applicationId = DiscordApplication.ID,
             status = status,
+            since = nowMs,
+            startTime = calculatedStartTime,
+            endTime = nowMs + adjustedRemainingDuration,
+            coverUrl = coverUrl,
         )
     }
+
+    /**
+     * Sends [presence] to Discord. Cover lookup is deliberately not part of
+     * this path: a missing [DiscordPresence.coverUrl] means Discord draws the
+     * application icon immediately and artwork arrives in a later update.
+     */
+    suspend fun publish(presence: DiscordPresence): Result<Unit> = runCatching {
+        setActivity(
+            name = presence.name,
+            details = presence.details,
+            state = presence.state,
+            detailsUrl = null,
+            // Discord cannot authenticate against the private Subsonic server,
+            // so it is only ever handed a public Cover Art Archive image keyed
+            // by the album's MusicBrainz release id. Missing/failed covers fall
+            // back to Discord drawing the BitChord application icon.
+            largeImage = presence.coverUrl?.let(RpcImage::ExternalImage),
+            smallImage = null,
+            largeText = presence.largeText,
+            smallText = null,
+            buttons = presence.buttons,
+            type = presence.type,
+            statusDisplayType = presence.statusDisplayType,
+            since = presence.since,
+            startTime = presence.startTime,
+            endTime = presence.endTime,
+            applicationId = DiscordApplication.ID,
+            status = presence.status,
+        )
+    }
+
+    /**
+     * Pre-registers [coverUrl] with Discord so a later activity update using
+     * it can be sent without waiting on the external-assets API.
+     */
+    suspend fun prepareCoverArt(coverUrl: String): Boolean =
+        registerExternalAsset(DiscordApplication.ID, coverUrl) != null
 
     /** The name Discord puts after "Listening to", from the app's own label. */
     private fun appName(): String =
@@ -186,8 +226,25 @@ internal object DiscordCoverArt {
     /** MBID -> final (redirect-resolved) public image URL, or "" when unavailable. */
     private val resolved = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    private fun mbidOf(song: Song): String? =
+        song.albumMusicBrainzId?.trim()?.takeIf { it.isNotBlank() }
+
+    /** Non-null only once the Cover Art Archive lookup has produced an image URL. */
+    fun cachedUrl(song: Song): String? {
+        val mbid = mbidOf(song) ?: return null
+        return resolved[mbid]?.ifBlank { null }
+    }
+
+    /** True when no lookup can be made, or a previous lookup already settled it. */
+    fun isResolved(song: Song): Boolean {
+        val mbid = mbidOf(song) ?: return true
+        return resolved.containsKey(mbid)
+    }
+
+    fun hasLookup(song: Song): Boolean = mbidOf(song) != null
+
     suspend fun urlFor(song: Song): String? {
-        val mbid = song.albumMusicBrainzId?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val mbid = mbidOf(song) ?: return null
         resolved[mbid]?.let { return it.ifBlank { null } }
         val source = "https://coverartarchive.org/release/$mbid/front-500"
         val finalUrl = kotlinx.coroutines.withTimeoutOrNull(8_000L) {

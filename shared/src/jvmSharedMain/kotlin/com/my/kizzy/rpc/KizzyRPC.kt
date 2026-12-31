@@ -61,6 +61,32 @@ open class KizzyRPC(
     }
 
     /**
+     * The external-asset path Discord already gave us for [imageUrl], if any.
+     *
+     * Presence callers use this to tell whether attaching the image can be
+     * done without waiting on Discord's external-assets API.
+     */
+    fun cachedExternalAsset(imageUrl: String): String? = ArtworkCache.peek(imageUrl)
+
+    /**
+     * Resolves and caches Discord's external-asset path for [imageUrl] before
+     * an activity is published. Returns null when Discord could not mirror it.
+     */
+    suspend fun registerExternalAsset(applicationId: String, imageUrl: String): String? {
+        if (imageUrl.startsWith("mp:")) return imageUrl
+        return ArtworkCache.getOrFetch(imageUrl) {
+            fetchExternalAsset(
+                client = discordApiClient,
+                applicationId = applicationId,
+                token = token,
+                imageUrl = imageUrl,
+                userAgent = userAgent,
+                superPropertiesBase64 = superPropertiesBase64,
+            )
+        }
+    }
+
+    /**
      * Tells the gateway that conditions have changed and it is worth trying
      * again now — a network coming back, typically.
      *
