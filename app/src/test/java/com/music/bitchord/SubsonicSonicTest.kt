@@ -130,6 +130,6 @@ class SubsonicSonicTest {
 
         cache.put("https://second.example", false)
         assertFalse(cache.get("https://second.example")!!)
-        assertTrue(cache.get("https://first.example")!!)
+        assertNull(cache.get("https://first.example"))
     }
 }
