@@ -34,7 +34,9 @@ downloaded content:
 - Library: downloaded albums + "Downloaded songs" card (`offline:songs`)
 - Search: downloaded songs and albums only
 - Explore: Downloaded / Genres (genres of downloaded songs)
-- Radio: generated from the downloaded song pool
+- Radio: generated from the downloaded song pool; if `getSonicSimilarTracks` is
+  available, its results are filtered to downloaded song IDs first, then the
+  downloaded-pool generation fills any remaining slots
 - History / Recents / album detail / artist detail / label detail are also limited to saved items
 - Offline disables `PlaybackService.prefetchAround` and skips scrobble network submission
 - `MainViewModel` observes changes to `AppSettings.offlineMode` and reloads
