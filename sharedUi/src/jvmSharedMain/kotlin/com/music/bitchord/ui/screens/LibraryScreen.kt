@@ -596,7 +596,8 @@ private fun HomeShelf.pinnedFirst(pinned: List<String>): HomeShelf {
  * the one kind that carries the date/play metadata the extra orders sort on.
  */
 fun HomeShelf.isAlbumShelf(): Boolean =
-    title == "Albums" || items.any { it.browseId?.startsWith("al-") == true }
+    title == "Albums" ||
+        items.any { it.browseId?.startsWith("al-") == true || it.releaseType != null }
 
 /** Artist cards are drawn as circles in the Library's shelves and grids. */
 private fun ShelfItem.isArtistItem(): Boolean {
@@ -615,7 +616,7 @@ private fun LibrarySort.isAlbumOnly(): Boolean = when (this) {
  * album-only orders leave them in their shelf order; album shelves add date
  * added, release date, last played, play count and a stable shuffle.
  */
-private fun HomeShelf.sortedForLibrary(
+internal fun HomeShelf.sortedForLibrary(
     sort: LibrarySort,
     albumShelf: Boolean,
     randomSeed: Int,

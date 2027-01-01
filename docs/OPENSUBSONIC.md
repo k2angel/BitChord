@@ -116,6 +116,10 @@ Music / Innertube is not used as a catalog.
   (so each full-album listen advances it by one), or 0 when there are no tracks.
 - Pending local scrobbles are included through `songs_effective`; the server's
   `albums.playCount` is not used directly.
+- The Library "On Device" album list reuses the Library Albums shelf card
+  metadata (including this effective play count) by browse id, so downloaded
+  album cards sort with the same album orders without adding catalog fields to
+  download records.
 
 ## ReplayGain
 - `SubsonicSync.parseSongRow()` reads the OpenSubsonic `replayGain` object

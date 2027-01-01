@@ -19,6 +19,7 @@ import com.music.bitchord.R
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.spotify_logo
 import com.music.bitchord.data.model.DownloadedCollectionInfo
+import com.music.bitchord.data.model.LibraryPage
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.download.SavedCollection
@@ -74,11 +75,12 @@ fun libraryLinks(): List<LibraryLink> {
 fun libraryDeviceItems(
     downloadedReleases: List<SavedCollection>,
     info: Map<String, DownloadedCollectionInfo>,
+    albumMetadata: Map<String, ShelfItem> = emptyMap(),
 ): List<ShelfItem> {
     val downloadedPlaylist = stringResource(R.string.downloaded_playlist)
     return downloadedReleases.mapNotNull { release ->
         val resolved = info[release.id] ?: return@mapNotNull null
-        ShelfItem(
+        val base = ShelfItem(
             title = resolved.title,
             subtitle = resolved.subtitle.ifBlank {
                 if (resolved.playlist) downloadedPlaylist else ""
@@ -89,8 +91,36 @@ fun libraryDeviceItems(
             // page. The synced snapshot supplies all album metadata offline,
             // and openDetail seeds the downloaded tracks while it loads.
             browseId = release.id,
+            // A downloaded release that isn't a playlist is an album for the
+            // purpose of offering album sort orders, even before the library
+            // feed has supplied its exact release type.
+            releaseType = if (resolved.playlist) null else "album",
         )
+        if (resolved.playlist) base else base.withAlbumMetadata(albumMetadata[release.id])
     }.sortedBy { it.title.lowercase(Locale.ROOT) }
+}
+
+/**
+ * Album sort metadata for the downloaded releases, read from the Library
+ * Albums shelf's existing cards. Keeping it here means downloads don't carry
+ * a second copy of metadata the catalogue snapshot already resolves.
+ */
+internal fun LibraryPage.albumMetadataByBrowseId(): Map<String, ShelfItem> =
+    shelves.asSequence()
+        .flatMap { it.items.asSequence() }
+        .filter { it.browseId != null && it.releaseType != null }
+        .mapNotNull { item -> item.browseId?.let { it to item } }
+        .toMap()
+
+internal fun ShelfItem.withAlbumMetadata(album: ShelfItem?): ShelfItem {
+    if (album == null) return this
+    return copy(
+        releaseDate = album.releaseDate,
+        releaseType = album.releaseType,
+        addedAt = album.addedAt,
+        lastPlayed = album.lastPlayed,
+        playCount = album.playCount,
+    )
 }
 
 /**
