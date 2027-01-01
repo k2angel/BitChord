@@ -49,6 +49,8 @@ interface SubsonicBackend {
     suspend fun searchTypeahead(input: String): Result<YtMusicRepository.SearchPage>
 
     suspend fun songInfo(songId: String): Result<SongInfo?>
+    /** Track duration in seconds from the local snapshot, when known. */
+    suspend fun songDuration(songId: String): Int?
 
     suspend fun account(): Result<Account>
     suspend fun accountChannels(): Result<List<AccountChannel>>
