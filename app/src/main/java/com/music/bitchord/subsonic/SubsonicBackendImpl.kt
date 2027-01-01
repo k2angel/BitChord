@@ -218,17 +218,17 @@ class SubsonicBackendImpl(
         playCount = effectivePlayCount,
     )
 
-    private data class AlbumStats(val lastPlayed: String?, val playCount: Int)
+    private data class AlbumStats(val lastPlayed: String?)
 
     private fun SQLiteDatabase.albumStats(generation: Long): Map<String, AlbumStats> {
-        val sql = """SELECT albumId, MAX(played) AS lastPlayed, COALESCE(SUM(playCount), 0) AS plays
+        val sql = """SELECT albumId, MAX(played) AS lastPlayed
             FROM songs_effective WHERE generation=? AND albumId IS NOT NULL GROUP BY albumId"""
         return rawQuery(sql, arrayOf(generation.toString())).use { c ->
             val out = HashMap<String, AlbumStats>()
             while (c.moveToNext()) {
                 val id = c.getString(0) ?: continue
                 val lastPlayed = if (c.isNull(1)) null else c.getString(1)?.takeIf { it.isNotBlank() }
-                out[id] = AlbumStats(lastPlayed, c.getInt(2))
+                out[id] = AlbumStats(lastPlayed)
             }
             out
         }
@@ -1213,11 +1213,7 @@ class SubsonicBackendImpl(
                             HomeShelf(
                                 "Albums",
                                 albums.map { album ->
-                                    val s = albumStats[album.id]
-                                    album.toItem(
-                                        lastPlayed = s?.lastPlayed,
-                                        effectivePlayCount = maxOf(album.playCount, s?.playCount ?: 0),
-                                    )
+                                    album.toItem(lastPlayed = albumStats[album.id]?.lastPlayed)
                                 },
                             ),
                         )
@@ -1271,11 +1267,7 @@ class SubsonicBackendImpl(
                         HomeShelf(
                             "Albums",
                             albums.map { album ->
-                                val s = albumStats[album.id]
-                                album.toItem(
-                                    lastPlayed = s?.lastPlayed,
-                                    effectivePlayCount = maxOf(album.playCount, s?.playCount ?: 0),
-                                )
+                                album.toItem(lastPlayed = albumStats[album.id]?.lastPlayed)
                             },
                         ),
                     )

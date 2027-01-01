@@ -232,6 +232,9 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
             db.execSQL("ALTER TABLE songs ADD COLUMN replayGainAlbumPeak REAL")
             db.execSQL("ALTER TABLE songs ADD COLUMN replayGainBase REAL")
             db.execSQL("ALTER TABLE songs ADD COLUMN replayGainFallback REAL")
+        }
+        if (oldVersion < 10) {
+            // Album play count now follows LMS (minimum track play count).
             createEffectiveViews(db)
         }
     }
@@ -242,8 +245,8 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
      * sees the same play count and last-played time without special cases.
      */
     private fun createEffectiveViews(db: SQLiteDatabase) {
-        db.execSQL("DROP VIEW IF EXISTS songs_effective")
         db.execSQL("DROP VIEW IF EXISTS albums_effective")
+        db.execSQL("DROP VIEW IF EXISTS songs_effective")
         db.execSQL(
             """CREATE VIEW songs_effective AS
             SELECT s.generation, s.id, s.title, s.artist, s.artistId,
@@ -280,10 +283,10 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
                 a.coverArt, a.musicBrainzId, a.year, a.genre, a.songCount,
                 a.duration, a.created, a.starred, a.releaseDate, a.label,
                 a.releaseTypes,
-                a.playCount + COALESCE((
-                    SELECT COUNT(*) FROM subsonic_pending_plays p
-                    JOIN songs ps ON ps.generation = a.generation AND ps.id = p.songId
-                    WHERE ps.albumId = a.id
+                COALESCE((
+                    SELECT MIN(se.playCount)
+                    FROM songs_effective se
+                    WHERE se.generation = a.generation AND se.albumId = a.id
                 ), 0) AS playCount,
                 a.artistCredits
             FROM albums a""",
@@ -893,7 +896,7 @@ class SubsonicDatabase(context: Context) : SQLiteOpenHelper(context, NAME, null,
 
     companion object {
         private const val NAME = "subsonic_library.db"
-        private const val VERSION = 9
+        private const val VERSION = 10
         private const val MAX_PENDING_PLAYS = 500
     }
 }
