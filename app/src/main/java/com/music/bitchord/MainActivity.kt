@@ -194,6 +194,7 @@ import com.music.bitchord.ui.screens.DiscordScreen
 import com.music.bitchord.ui.screens.EqualizerScreen
 import com.music.bitchord.ui.screens.HistoryScreen
 import com.music.bitchord.ui.screens.LibraryReplayEntry
+import com.music.bitchord.ui.screens.albumMetadataByBrowseId
 import com.music.bitchord.ui.screens.libraryDeviceItems
 import com.music.bitchord.ui.screens.SPOTIFY_BROWSE_ID
 import com.music.bitchord.ui.screens.libraryLinks
@@ -1106,6 +1107,13 @@ private fun BitChordApp(
     val downloadedReleases = remember(savedCollections, savedDownloads) {
         Downloads.savedReleases()
     }
+    // Album sort metadata for On Device cards comes from the Library Albums
+    // shelf already loaded from the local snapshot, so downloads keep only
+    // their display metadata.
+    val albumMetadata = remember(libraryState) {
+        (libraryState as? UiState.Success)?.data?.albumMetadataByBrowseId().orEmpty()
+    }
+    val deviceItems = libraryDeviceItems(downloadedReleases, collectionInfo, albumMetadata)
     // Playlists imported without (or instead of) a YouTube Music account live
     // in the app's own store, and sit on the same shelf as the downloaded ones.
     val localPlaylists by com.music.bitchord.data.spotify.LocalPlaylistStore.playlists.collectAsStateWithLifecycle()
@@ -3213,12 +3221,17 @@ private fun BitChordApp(
                                 )
                             } else if (pageRoute is AppRoute.LibraryShowAll) {
                                 val routeShelf = pageRoute.shelf
-                                // Keep the grid live as the Library feed refreshes so
-                                // album date/play orders read current local stats
-                                // rather than the snapshot taken when it was opened.
-                                val liveShelf = (libraryState as? UiState.Success)
-                                    ?.data?.shelves?.firstOrNull { it.title == routeShelf.title }
-                                    ?: routeShelf
+                                // Keep the grid live as the Library feed or the On
+                                // Device shelf refreshes so album date/play orders
+                                // read current local stats rather than the snapshot
+                                // taken when it was opened.
+                                val liveShelf = if (routeShelf.title == stringResource(R.string.on_device)) {
+                                    routeShelf.copy(items = deviceItems)
+                                } else {
+                                    (libraryState as? UiState.Success)
+                                        ?.data?.shelves?.firstOrNull { it.title == routeShelf.title }
+                                        ?: routeShelf
+                                }
                                 liveShelf.let { shelf ->
                                     LibraryGridPage(
                                         shelf = shelf,
@@ -4026,7 +4039,7 @@ private fun BitChordApp(
                                     pullState = libraryPull,
                                     contentPadding = listPadding,
                                     links = libraryLinks(),
-                                    deviceItems = libraryDeviceItems(downloadedReleases, collectionInfo),
+                                    deviceItems = deviceItems,
                                     offlineMode = offlineMode,
                                 )
                             }

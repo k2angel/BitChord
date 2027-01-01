@@ -110,6 +110,17 @@ Music / Innertube is not used as a catalog.
 - `shared/.../Http.kt` has `cleartextGuard`; Android sets `SubsonicConfig.cleartextAllowed`
   at startup. OkHttp rejects `http://` requests to any origin other than the configured ones.
 
+## Album play counts
+- `albums_effective.playCount` matches LMS `Listen::getCount(user, release)`:
+  the minimum effective `playCount` among the album's tracks in `songs_effective`
+  (so each full-album listen advances it by one), or 0 when there are no tracks.
+- Pending local scrobbles are included through `songs_effective`; the server's
+  `albums.playCount` is not used directly.
+- The Library "On Device" album list reuses the Library Albums shelf card
+  metadata (including this effective play count) by browse id, so downloaded
+  album cards sort with the same album orders without adding catalog fields to
+  download records.
+
 ## ReplayGain
 - `SubsonicSync.parseSongRow()` reads the OpenSubsonic `replayGain` object
   (`trackGain`, `albumGain`, `trackPeak`, `albumPeak`, `baseGain`, `fallbackGain`).

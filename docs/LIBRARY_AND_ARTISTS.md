@@ -73,7 +73,13 @@ release-page sort menu.
 - `addedAt`: album `created` timestamp from the server library.
 - `releaseDate`: existing album release date / year fallback.
 - `lastPlayed`: latest `songs.played` timestamp among the album's tracks.
-- `playCount`: `max(album.playCount, sum(song.playCount))`.
+- `playCount`: LMS-equivalent `albums_effective.playCount` (minimum effective
+  track play count across the album, including pending local scrobbles).
+
+The Library "On Device" shelf gets these album fields from the existing
+Library Albums shelf cards by browse id instead of storing them on
+`DownloadedCollectionInfo`. The Show all grid reuses the live On Device cards,
+and opening an album shelf still refreshes the local library snapshot.
 
 Label pages (`buildLabelPage`) query only the matching albums' songs in
 chunked `albumId IN (...)` statements, rather than loading the whole `songs`

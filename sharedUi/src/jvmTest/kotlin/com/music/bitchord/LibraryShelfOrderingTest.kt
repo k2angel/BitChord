@@ -2,7 +2,10 @@ package com.music.bitchord
 
 import com.music.bitchord.data.model.HomeShelf
 import com.music.bitchord.data.model.ShelfItem
+import com.music.bitchord.data.settings.LibrarySort
+import com.music.bitchord.ui.screens.isAlbumShelf
 import com.music.bitchord.ui.screens.matchesLibrarySearch
+import com.music.bitchord.ui.screens.sortedForLibrary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,12 +13,19 @@ import org.junit.Test
 
 class LibraryShelfOrderingTest {
 
-    private fun item(id: String, title: String) = ShelfItem(
+    private fun item(
+        id: String,
+        title: String,
+        playCount: Int = 0,
+        releaseType: String? = null,
+    ) = ShelfItem(
         title = title,
         subtitle = "Playlist",
         thumbnailUrl = null,
         videoId = null,
         browseId = id,
+        releaseType = releaseType,
+        playCount = playCount,
     )
 
     @Test
@@ -47,6 +57,50 @@ class LibraryShelfOrderingTest {
         assertTrue(album.matchesLibrarySearch("  VARIOUS  "))
         assertFalse(album.matchesLibrarySearch("not here"))
         assertTrue(album.matchesLibrarySearch(" "))
+    }
+
+    @Test
+    fun `on device albums sort by LMS play count with title tie break`() {
+        val shelf = HomeShelf(
+            "On Device",
+            listOf(
+                item("al-1", "Bravo", playCount = 2, releaseType = "album"),
+                item("al-2", "Charlie", playCount = 5, releaseType = "album"),
+                item("al-3", "Alpha", playCount = 2, releaseType = "album"),
+            ),
+        )
+
+        assertTrue(shelf.isAlbumShelf())
+        val sorted = shelf.sortedForLibrary(
+            sort = LibrarySort.PLAY_COUNT,
+            albumShelf = shelf.isAlbumShelf(),
+            randomSeed = 0,
+        )
+        assertEquals(listOf("al-2", "al-3", "al-1"), sorted.items.map { it.browseId })
+    }
+
+    @Test
+    fun `downloaded album metadata marks a shelf as an album shelf even without LMS ids`() {
+        val shelf = HomeShelf(
+            "On Device",
+            listOf(item("MPREb_legacy", "Legacy", releaseType = "album")),
+        )
+        assertTrue(shelf.isAlbumShelf())
+    }
+
+    @Test
+    fun `playlist-only on device shelf keeps title-only ordering`() {
+        val shelf = HomeShelf(
+            "On Device",
+            listOf(item("VL1", "Road trip")),
+        )
+        assertFalse(shelf.isAlbumShelf())
+        val sorted = shelf.sortedForLibrary(
+            sort = LibrarySort.PLAY_COUNT,
+            albumShelf = shelf.isAlbumShelf(),
+            randomSeed = 0,
+        )
+        assertEquals(listOf("VL1"), sorted.items.map { it.browseId })
     }
 
     @Test
