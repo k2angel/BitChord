@@ -121,6 +121,23 @@ Music / Innertube is not used as a catalog.
   album cards sort with the same album orders without adding catalog fields to
   download records.
 
+## AutoPlay and sonic similarity
+- `SubsonicSonic` checks the OpenSubsonic `sonicSimilarity` extension advertised by
+  `getOpenSubsonicExtensions`. The result is cached per configured server; a failed
+  probe is not cached so it can be retried.
+- When supported, `SubsonicBackendImpl.radio()` calls `getSonicSimilarTracks` with
+  the seed track ID and requests 50 matches. The `sonicMatch[].entry` songs are kept
+  in the server's similarity order and come before the existing local fallback.
+- If the server is unsupported, has no analysis/results, or the call fails, the
+  existing genre/artist/random local radio is used. Sonic and local candidates are
+  de-duplicated, with the seed first.
+- In offline mode, sonic matches are still filtered to downloaded song IDs, and the
+  fallback radio remains generated from the downloaded pool.
+- AutoPlay, explicit song/station starts, and playlist suggestions all share the
+  `YtMusicRepository.radio()` path, so Sonic takes priority wherever supported.
+- The network request runs outside the snapshot DB transaction; malformed
+  `sonicMatch` entries are skipped without failing the radio.
+
 ## ReplayGain
 - `SubsonicSync.parseSongRow()` reads the OpenSubsonic `replayGain` object
   (`trackGain`, `albumGain`, `trackPeak`, `albumPeak`, `baseGain`, `fallbackGain`).

@@ -1,6 +1,7 @@
 package com.music.bitchord.subsonic
 
 import com.music.bitchord.data.Http
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -202,11 +203,20 @@ object SubsonicApi {
         call("deletePlaylist", listOf("id" to id))
     }
 
-    suspend fun getOpenSubsonicExtensions(): List<String> =
-        runCatching {
-            call("getOpenSubsonicExtensions").arr("openSubsonicExtensions")
-                .mapNotNull { it.get("name").stringOrNull() }
-        }.getOrDefault(emptyList())
+    suspend fun getOpenSubsonicExtensions(): List<String>? = try {
+        call("getOpenSubsonicExtensions").arr("openSubsonicExtensions")
+            .mapNotNull { it.get("name").stringOrNull() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        null
+    }
+
+    suspend fun getSonicSimilarTracks(id: String, count: Int): List<JsonObject> =
+        call(
+            "getSonicSimilarTracks",
+            listOf("id" to id, "count" to count.toString()),
+        ).arr("sonicMatch")
 }
 
 fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
