@@ -7,6 +7,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import com.music.bitchord.R
+import com.music.bitchord.data.Http
+import com.music.bitchord.data.SubsonicBackendHost
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import androidx.media3.common.C
@@ -34,6 +36,7 @@ import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.download.Downloads
 import com.music.bitchord.subsonic.SubsonicConfig
+import okhttp3.Request
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1938,16 +1941,11 @@ object AudioCache {
         if (!analysisHeadsInFlight.add(videoId)) return
         scope.launch {
             try {
-                // The configured OpenSubsonic server replaces YouTube entirely.
-                // Its track ids are not YouTube ids, so asking StreamResolver
-                // for a length would only send an unnecessary external lookup
-                // before the real head fetch below. Fall back to the bounded
-                // head size instead; ResolvingDataSource resolves the fetch to
-                // the Subsonic stream.
-                val total = if (SubsonicConfig.isConfigured) {
-                    0L
-                } else {
-                    runCatching { StreamResolver.contentLength(videoId) }
+                val downloadedBytes = downloadedFileSize(videoId)
+                val total = when {
+                    downloadedBytes != null -> downloadedBytes
+                    SubsonicConfig.isConfigured -> subsonicAnalysisHeadLength(videoId)
+                    else -> runCatching { StreamResolver.contentLength(videoId) }
                         .onFailure {
                             TrackLog.w(TAG, "contentLength failed for $videoId: ${it.message}", videoId)
                         }
@@ -2014,6 +2012,55 @@ object AudioCache {
             }
         }
     }
+
+    /** The size of a downloaded copy already on the device, with no network read. */
+    private fun downloadedFileSize(videoId: String): Long? {
+        val local = Downloads.verifiedSavedUri(videoId) ?: return null
+        val uri = Uri.parse(local)
+        return when (uri.scheme?.lowercase(Locale.ROOT)) {
+            "file" -> uri.path?.let { File(it).length() }?.takeIf { it > 0 }
+            "content" -> runCatching {
+                appContext.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+            }.getOrNull()?.takeIf { it > 0 }
+            else -> null
+        }
+    }
+
+    /**
+     * The byte length of the OpenSubsonic stream without asking YouTube.
+     *
+     * A raw stream is the original file, whose size the snapshot already
+     * stores. A transcoded stream differs from that size, so only then probe
+     * the stream URL's total with a one-byte range request.
+     */
+    private suspend fun subsonicAnalysisHeadLength(videoId: String): Long {
+        val streamUrl = SubsonicConfig.streamUrlForNow(videoId)
+        val transcoded = Uri.parse(streamUrl).getQueryParameter("maxBitRate") != null
+        if (!transcoded) return SubsonicBackendHost.backend?.songSize(videoId) ?: 0L
+        return probeSubsonicStreamLength(streamUrl)
+    }
+
+    private fun probeSubsonicStreamLength(url: String): Long =
+        runCatching {
+            val request = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=0-0")
+                .build()
+            Http.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                // A 206 carries the full length after the slash; a server that
+                // ignored Range answers 200 and states the full length itself.
+                val contentRange = response.header("Content-Range")
+                val total = if (contentRange != null) {
+                    contentRange.substringAfterLast('/', "").toLongOrNull()
+                } else {
+                    response.header("Content-Length")?.toLongOrNull()
+                }
+                total?.takeIf { it > 0 }
+            }
+        }.onFailure {
+            TrackLog.w(TAG, "analysis head length probe failed: ${it::class.java.simpleName}")
+        }.getOrNull() ?: 0L
 
     /**
      * How much of a track to pull for the analyzer, decided once from its real

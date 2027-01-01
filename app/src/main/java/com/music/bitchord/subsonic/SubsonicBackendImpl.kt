@@ -1172,6 +1172,12 @@ class SubsonicBackendImpl(
         }
     }
 
+    override suspend fun songSize(songId: String): Long? = guard {
+        read { db, gen ->
+            db.querySongById(gen, songId)?.size?.takeIf { it > 0 }
+        }
+    }.getOrNull()
+
     override suspend fun account(): Result<Account> = Result.success(
         Account(
             name = SubsonicConfig.username.ifBlank { "Subsonic" },
