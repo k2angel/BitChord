@@ -1495,18 +1495,54 @@ class TrackAnalyzer(private val context: Context, private val cache: AudioCache)
             sourceAnalysisUris[trackId] ?: return null
         }
         val began = SystemClock.elapsedRealtime()
-        val copy = runCatching { copyToRead(trackId, analysisUri, durationSeconds) }.getOrNull() ?: return null
-        val chosen = SystemClock.elapsedRealtime()
-        val bands = copy.open()?.use { source ->
-            MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped }
+        if (LocalAudioSource.isLocal(analysisUri)) {
+            val bands = LocalAudioSource.open(resolver, analysisUri)?.use { source ->
+                MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped }
+            }
+            logWaveform(trackId, "local", began, began, fromSeconds, bands)
+            return bands
         }
+        // The waveform only needs one short region, so an in-progress streamed
+        // rendition is usable as soon as that region is cached. Complete
+        // renditions stay first choice, then whichever partial copy has got
+        // furthest; a missing region makes the decode return null so a later
+        // attempt can retry once the cache has grown.
+        val candidates = cache.renditionsOf(analysisUri)
+            .filter { AutomixAnalysisSource.isCanonicalYouTubeRendition(analysisUri.getQueryParameter("v"), it.key) }
+            .filter { it.cachedPrefix > 0L && it.key !in badRenditions }
+            .sortedWith(
+                compareByDescending<AudioCache.Rendition> { it.isComplete }
+                    .thenByDescending { it.cachedPrefix },
+            )
+        for (rendition in candidates) {
+            val chosen = SystemClock.elapsedRealtime()
+            val bands = cache.renditionDataSource(analysisUri, rendition).use { source ->
+                MixWaveform.build(source, fromSeconds, toSeconds, bins) { stopped }
+            }
+            if (bands != null) {
+                logWaveform(trackId, rendition.key, began, chosen, fromSeconds, bands)
+                return bands
+            }
+        }
+        Log.d(TAG, "Mix waveform $trackId: no readable cached copy")
+        return null
+    }
+
+    private fun logWaveform(
+        trackId: String,
+        copy: String,
+        began: Long,
+        chosen: Long,
+        fromSeconds: Double,
+        bands: MixWaveform.Bands?,
+    ) {
         Log.d(
             TAG,
-            "Mix waveform $trackId: copy ${chosen - began}ms, decode ${SystemClock.elapsedRealtime() - chosen}ms, " +
+            "Mix waveform $trackId ($copy): copy ${chosen - began}ms, " +
+                "decode ${SystemClock.elapsedRealtime() - chosen}ms, " +
                 "asked ${"%.1f".format(Locale.ROOT, fromSeconds)}s, decoder started " +
                 "${bands?.decodedFrom?.let { "%.1f".format(Locale.ROOT, it) } ?: "-"}s",
         )
-        return bands
     }
 
     fun release() {

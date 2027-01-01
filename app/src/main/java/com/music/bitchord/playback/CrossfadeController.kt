@@ -2074,8 +2074,29 @@ class CrossfadeController(
      */
     private val failedWaveAt = mutableMapOf<String, Long>()
 
-    private fun waveFailedRecently(id: String) =
-        failedWaveAt[id]?.let { SystemClock.elapsedRealtime() - it < MIX_WAVE_RETRY_MS } == true
+    /** Cached prefix when a waveform attempt failed, so cache growth can reopen it. */
+    private val failedWaveBytes = mutableMapOf<String, Long>()
+
+    private fun waveCacheBytes(item: MediaItem): Long =
+        item.localConfiguration?.uri?.let { uri ->
+            runCatching { AudioCache.cachedPrefixBytes(uri) }.getOrDefault(0L)
+        } ?: 0L
+
+    private fun waveFailedRecently(item: MediaItem): Boolean {
+        val at = failedWaveAt[item.mediaId] ?: return false
+        if (SystemClock.elapsedRealtime() - at >= MIX_WAVE_RETRY_MS) return false
+        return waveCacheBytes(item) <= (failedWaveBytes[item.mediaId] ?: 0L)
+    }
+
+    private fun markWaveFailed(item: MediaItem) {
+        failedWaveAt[item.mediaId] = SystemClock.elapsedRealtime()
+        failedWaveBytes[item.mediaId] = waveCacheBytes(item)
+    }
+
+    private fun markWaveReady(item: MediaItem) {
+        failedWaveAt.remove(item.mediaId)
+        failedWaveBytes.remove(item.mediaId)
+    }
 
     /**
      * Decodes both waveforms the mix popup will draw, once the next
@@ -2110,10 +2131,13 @@ class CrossfadeController(
         val inFrom = (inStart - pad * ratio).coerceAtLeast(0.0)
         val inTo = inStart + (span + pad) * ratio
         val pair = "${outItem.mediaId}->${inItem.mediaId}"
-        if (mixWavePair != null && mixWavePair != pair) failedWaveAt.clear()
-        val outReady = !wantOut || waveFailedRecently(outItem.mediaId) ||
+        if (mixWavePair != null && mixWavePair != pair) {
+            failedWaveAt.clear()
+            failedWaveBytes.clear()
+        }
+        val outReady = !wantOut || waveFailedRecently(outItem) ||
             outgoingWave?.covers(outItem.mediaId, outFrom + MIX_PREFETCH_PAD_SECONDS, outTo - MIX_PREFETCH_PAD_SECONDS) == true
-        val inReady = !wantIn || waveFailedRecently(inItem.mediaId) ||
+        val inReady = !wantIn || waveFailedRecently(inItem) ||
             incomingWave?.covers(inItem.mediaId, inFrom + MIX_PREFETCH_PAD_SECONDS, inTo - MIX_PREFETCH_PAD_SECONDS) == true
         if (outReady && inReady) return
         if (mixViewJob?.isActive == true && mixWavePair == pair) return
@@ -2141,13 +2165,13 @@ class CrossfadeController(
                 }
             if (!outReady) {
                 outgoingWave = wave(outItem, outDurationMs, outFrom, outTo)
-                if (outgoingWave == null) failedWaveAt[outItem.mediaId] = SystemClock.elapsedRealtime()
+                if (outgoingWave == null) markWaveFailed(outItem) else markWaveReady(outItem)
                 pendingWaveIds -= outItem.mediaId
                 republishWaves()
             }
             if (!inReady) {
                 incomingWave = wave(inItem, inDurationMs, inFrom, inTo)
-                if (incomingWave == null) failedWaveAt[inItem.mediaId] = SystemClock.elapsedRealtime()
+                if (incomingWave == null) markWaveFailed(inItem) else markWaveReady(inItem)
                 pendingWaveIds -= inItem.mediaId
                 republishWaves()
             }
@@ -2366,6 +2390,7 @@ class CrossfadeController(
         incomingWave = null
         pendingWaveIds.clear()
         failedWaveAt.clear()
+        failedWaveBytes.clear()
         AppSettings.smartMixView.value = null
     }
 

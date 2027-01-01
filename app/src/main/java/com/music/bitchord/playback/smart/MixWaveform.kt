@@ -71,6 +71,8 @@ object MixWaveform {
         // this is skipped whole rather than filtered for nothing.
         val warmFrom = fromSeconds - WARM_UP_SECONDS
         val binsPerSecond = bins / span
+        val covered = BooleanArray(bins)
+        var coveredBins = 0
         val decoded = AudioDecoder.streamRegion(BlockBuffered(source), max(0.0, warmFrom), toSeconds, abort) { samples, at, rate ->
             if (rate <= 0) return@streamRegion
             if (at + samples.size.toDouble() / rate < warmFrom) return@streamRegion
@@ -91,6 +93,10 @@ object MixWaveform {
                 if (position < 0.0) continue
                 val bin = position.toInt()
                 if (bin >= bins) break
+                if (!covered[bin]) {
+                    covered[bin] = true
+                    coveredBins++
+                }
                 val lo = abs(l2)
                 val mi = abs(h2 - l2)
                 val hi = abs(x - h2)
@@ -99,6 +105,11 @@ object MixWaveform {
                 if (hi > high[bin]) high[bin] = hi
             }
         } ?: return null
+        // A partial cache can stop before the requested window. That is not a
+        // silent waveform, it is no waveform yet; let the caller retry once
+        // more of the track is cached. Requiring almost every column avoids
+        // presenting a half-decoded picture as the finished window.
+        if (coveredBins < maxOf(1, (bins * 0.9).toInt())) return null
         normalize(low, 1f)
         normalize(mid, 0.82f)
         normalize(high, 0.5f)
