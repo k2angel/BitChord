@@ -33,6 +33,7 @@ import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.TrackMatcher
 import com.music.bitchord.download.Downloads
+import com.music.bitchord.subsonic.SubsonicConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1937,11 +1938,21 @@ object AudioCache {
         if (!analysisHeadsInFlight.add(videoId)) return
         scope.launch {
             try {
-                val total = runCatching { StreamResolver.contentLength(videoId) }
-                    .onFailure {
-                        TrackLog.w(TAG, "contentLength failed for $videoId: ${it.message}", videoId)
-                    }
-                    .getOrNull() ?: 0L
+                // The configured OpenSubsonic server replaces YouTube entirely.
+                // Its track ids are not YouTube ids, so asking StreamResolver
+                // for a length would only send an unnecessary external lookup
+                // before the real head fetch below. Fall back to the bounded
+                // head size instead; ResolvingDataSource resolves the fetch to
+                // the Subsonic stream.
+                val total = if (SubsonicConfig.isConfigured) {
+                    0L
+                } else {
+                    runCatching { StreamResolver.contentLength(videoId) }
+                        .onFailure {
+                            TrackLog.w(TAG, "contentLength failed for $videoId: ${it.message}", videoId)
+                        }
+                        .getOrNull() ?: 0L
+                }
                 val want = analysisHeadSize(total)
                 analysisHeadWant[videoId] = want
                 TrackLog.w(
