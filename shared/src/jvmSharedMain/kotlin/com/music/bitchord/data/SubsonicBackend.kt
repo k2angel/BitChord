@@ -49,6 +49,8 @@ interface SubsonicBackend {
     suspend fun searchTypeahead(input: String): Result<YtMusicRepository.SearchPage>
 
     suspend fun songInfo(songId: String): Result<SongInfo?>
+    /** Byte size of the track's original file in the local snapshot, when known. */
+    suspend fun songSize(songId: String): Long?
     /** Track duration in seconds from the local snapshot, when known. */
     suspend fun songDuration(songId: String): Int?
 

@@ -1172,6 +1172,12 @@ class SubsonicBackendImpl(
         }
     }
 
+    override suspend fun songSize(songId: String): Long? = guard {
+        read { db, gen ->
+            db.querySongById(gen, songId)?.size?.takeIf { it > 0 }
+        }
+    }.getOrNull()
+
     override suspend fun songDuration(songId: String): Int? = guard {
         read { db, gen ->
             if (gen <= 0L) return@read null
