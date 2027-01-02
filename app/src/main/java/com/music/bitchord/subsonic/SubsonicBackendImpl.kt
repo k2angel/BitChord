@@ -1178,6 +1178,23 @@ class SubsonicBackendImpl(
         }
     }.getOrNull()
 
+    override suspend fun songDuration(songId: String): Int? = guard {
+        read { db, gen ->
+            if (gen <= 0L) return@read null
+            db.rawQuery(
+                "SELECT duration FROM songs WHERE generation=? AND id=? LIMIT 1",
+                arrayOf(gen.toString(), songId),
+            ).use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                    cursor.getInt(0).takeIf { it > 0 }
+                } else {
+                    null
+                }
+            }
+        }
+    }.getOrNull()
+
+
     override suspend fun account(): Result<Account> = Result.success(
         Account(
             name = SubsonicConfig.username.ifBlank { "Subsonic" },
@@ -1390,56 +1407,78 @@ class SubsonicBackendImpl(
     // ---- Radio / links -------------------------------------------------------
 
     override suspend fun radio(videoId: String, preferVideo: Boolean): Result<List<Song>> = guard {
-        if (offlineMode()) {
-            return@guard read { db, gen ->
+        val offline = offlineMode()
+        val allowedIds = if (offline) savedSongIds() else null
+        // The sonic request is outside the DB transaction: it is a network
+        // call and must not hold the snapshot open while it waits.
+        val sonic = SubsonicSonic.similarTracks(videoId)
+        read { db, gen ->
+            val limit = SubsonicSonic.REQUEST_COUNT
+            if (offline) {
                 val pool = db.querySongsByIds(gen, savedSongIds())
                 val seed = pool.firstOrNull { it.id == videoId }
-                val out = LinkedHashMap<String, SubSongRow>()
-                if (seed != null) {
-                    out[seed.id] = seed
-                    if (seed.genre.isNotBlank()) {
-                        pool.filter { it.id != seed.id && it.genre == seed.genre }
-                            .shuffled()
-                            .take(20)
+                SubsonicSonic.mergeRadioCandidates(
+                    seed = seed,
+                    sonic = sonic,
+                    allowedIds = allowedIds,
+                    limit = limit,
+                    local = {
+                        val out = LinkedHashMap<String, SubSongRow>()
+                        if (seed != null) {
+                            out[seed.id] = seed
+                            if (seed.genre.isNotBlank()) {
+                                pool.filter { it.id != seed.id && it.genre == seed.genre }
+                                    .shuffled()
+                                    .take(20)
+                                    .forEach { out.putIfAbsent(it.id, it) }
+                            }
+                            if (!seed.artistId.isNullOrBlank()) {
+                                pool.filter { it.id != seed.id && it.artistId == seed.artistId }
+                                    .shuffled()
+                                    .take(15)
+                                    .forEach { out.putIfAbsent(it.id, it) }
+                            }
+                        }
+                        pool.shuffled().forEach { out.putIfAbsent(it.id, it) }
+                        out.values.toList()
+                    },
+                ).map { it.toSong() }
+            } else {
+                val seed = db.querySongById(gen, videoId)
+                SubsonicSonic.mergeRadioCandidates(
+                    seed = seed,
+                    sonic = sonic,
+                    allowedIds = null,
+                    limit = limit,
+                    local = {
+                        val out = LinkedHashMap<String, SubSongRow>()
+                        if (seed != null) {
+                            out[seed.id] = seed
+                            if (seed.genre.isNotBlank()) {
+                                db.querySongs(
+                                    gen,
+                                    where = "id<>? AND genre=?",
+                                    args = arrayOf(seed.id, seed.genre),
+                                    order = "RANDOM()",
+                                    limit = 20,
+                                ).forEach { out.putIfAbsent(it.id, it) }
+                            }
+                            if (!seed.artistId.isNullOrBlank()) {
+                                db.querySongs(
+                                    gen,
+                                    where = "id<>? AND artistId=?",
+                                    args = arrayOf(seed.id, seed.artistId),
+                                    order = "RANDOM()",
+                                    limit = 15,
+                                ).forEach { out.putIfAbsent(it.id, it) }
+                            }
+                        }
+                        db.querySongs(gen, order = "RANDOM()", limit = 50)
                             .forEach { out.putIfAbsent(it.id, it) }
-                    }
-                    if (!seed.artistId.isNullOrBlank()) {
-                        pool.filter { it.id != seed.id && it.artistId == seed.artistId }
-                            .shuffled()
-                            .take(15)
-                            .forEach { out.putIfAbsent(it.id, it) }
-                    }
-                }
-                pool.shuffled().forEach { out.putIfAbsent(it.id, it) }
-                out.values.take(50).map { it.toSong() }
+                        out.values.toList()
+                    },
+                ).map { it.toSong() }
             }
-        }
-        read { db, gen ->
-            val seed = db.querySongById(gen, videoId)
-            val out = LinkedHashMap<String, SubSongRow>()
-            if (seed != null) {
-                out[seed.id] = seed
-                if (seed.genre.isNotBlank()) {
-                    db.querySongs(
-                        gen,
-                        where = "id<>? AND genre=?",
-                        args = arrayOf(seed.id, seed.genre),
-                        order = "RANDOM()",
-                        limit = 20,
-                    ).forEach { out.putIfAbsent(it.id, it) }
-                }
-                if (!seed.artistId.isNullOrBlank()) {
-                    db.querySongs(
-                        gen,
-                        where = "id<>? AND artistId=?",
-                        args = arrayOf(seed.id, seed.artistId),
-                        order = "RANDOM()",
-                        limit = 15,
-                    ).forEach { out.putIfAbsent(it.id, it) }
-                }
-            }
-            db.querySongs(gen, order = "RANDOM()", limit = 50).forEach { out.putIfAbsent(it.id, it) }
-            out.values.take(50).map { it.toSong() }
         }
     }
 

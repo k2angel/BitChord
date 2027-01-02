@@ -9,6 +9,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.music.bitchord.data.SubsonicBackendHost
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.MixBlend
@@ -49,6 +50,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A real crossfade: two tracks audible at once, the outgoing one falling as the
@@ -936,8 +938,9 @@ class CrossfadeController(
         // duration until play: the runtime the item was queued with stands in,
         // then the analysed one.
         val item = player.currentMediaItem ?: return
+        requestDurationHint(item)
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
-            ?: queuedDurationMs(item).takeIf { it > 0L }
+            ?: resolvedDurationMs(item).takeIf { it > 0L }
             ?: (analysisFor(item).duration * 1000).roundToLong().takeIf { it > 0L }
             ?: return
         considerSmartTransition(duration, markerOnly = true)
@@ -1003,8 +1006,11 @@ class CrossfadeController(
             return
         }
 
-        val duration = player.duration
-        if (duration == C.TIME_UNSET || duration <= 0L) return
+        val currentItem = player.currentMediaItem
+        currentItem?.let(::requestDurationHint)
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+            ?: currentItem?.let(::resolvedDurationMs)?.takeIf { it > 0L }
+            ?: return
 
         // Repeating one track would crossfade it into itself, so nothing is
         // armed and no window is marked — but the queue behind the loop has not
@@ -1374,8 +1380,42 @@ class CrossfadeController(
                 .takeIf { it != C.TIME_UNSET && it > 0 }
                 ?.let { return it }
         }
-        return queuedDurationMs(item)
+        return resolvedDurationMs(item)
     }
+
+    /**
+     * Durations resolved from the Subsonic snapshot by media id, shared across
+     * the session. The database read happens off the tick thread; until it
+     * lands, and for ids outside the snapshot, the queue's own duration stands
+     * in.
+     */
+    private val durationHints = ConcurrentHashMap<String, Long>()
+    private val durationLookups = ConcurrentHashMap.newKeySet<String>()
+
+    private fun requestDurationHint(item: MediaItem) {
+        val id = item.mediaId
+        if (id.isBlank() || durationHints.containsKey(id) || id in durationLookups) return
+        val backend = SubsonicBackendHost.backend ?: return
+        if (!durationLookups.add(id)) return
+        scope.launch {
+            val seconds = runCatching { backend.songDuration(id) }.getOrNull()
+            if (seconds != null && seconds > 0) {
+                durationHints[id] = seconds * 1000L
+            }
+        }
+    }
+
+    private fun durationHintMs(item: MediaItem): Long? {
+        durationHints[item.mediaId]?.let { return it }
+        requestDurationHint(item)
+        return null
+    }
+
+    private fun resolvedDurationMs(item: MediaItem): Long =
+        durationHintMs(item)?.takeIf { it > 0L }
+            ?: queuedDurationMs(item).takeIf { it > 0L }
+            ?: (analysisFor(item).duration * 1000).roundToLong().takeIf { it > 0L }
+            ?: 0L
 
     /**
      * The runtime the queue row carried, in milliseconds, or 0 when the item
@@ -1495,10 +1535,12 @@ class CrossfadeController(
                 null
             }
             if (outItem != null) {
-                val outDuration = out.duration.takeIf { it != C.TIME_UNSET && it > 0L } ?: 0L
+                val outDuration = out.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                    ?: resolvedDurationMs(outItem).takeIf { it > 0L }
+                    ?: 0L
                 val geometry = mixGeometry()
                 prefetchMixWaves(
-                    outItem, inItem, outDuration, queuedDurationMs(inItem),
+                    outItem, inItem, outDuration, resolvedDurationMs(inItem),
                     geometry.outStart, geometry.outEnd, geometry.inStart, geometry.ratio,
                 )
             }
@@ -2273,7 +2315,9 @@ class CrossfadeController(
             artworkUrl = item.mediaMetadata.artworkUri?.toString(),
             bpm = if (analysis.isUsable) analysis.bpm else 0.0,
             key = if (analysis.isUsable) analysis.key else "",
-            durationMs = durationMs.takeIf { it > 0L } ?: (analysis.duration * 1000).roundToLong(),
+            durationMs = durationMs.takeIf { it > 0L }
+                ?: resolvedDurationMs(item).takeIf { it > 0L }
+                ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,
             analysing = analysing,
@@ -2354,6 +2398,7 @@ class CrossfadeController(
             bpm = analysis.bpm,
             key = analysis.key,
             durationMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                ?: resolvedDurationMs(item).takeIf { it > 0L }
                 ?: (analysis.duration * 1000).roundToLong(),
             waveStart = from,
             waveEnd = to,
