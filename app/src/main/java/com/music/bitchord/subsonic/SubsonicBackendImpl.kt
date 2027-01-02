@@ -1194,6 +1194,7 @@ class SubsonicBackendImpl(
         }
     }.getOrNull()
 
+
     override suspend fun account(): Result<Account> = Result.success(
         Account(
             name = SubsonicConfig.username.ifBlank { "Subsonic" },

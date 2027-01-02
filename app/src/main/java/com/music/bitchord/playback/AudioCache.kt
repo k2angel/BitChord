@@ -1453,7 +1453,8 @@ object AudioCache {
         // rather than waiting behind it, that walk is what a track waits on
         // whenever the modules are slow, and warming it here is what makes the
         // race worth running at all.
-        val substitutable = SourceResolver.canSubstituteForYouTube()
+        val youTube = !SubsonicConfig.isConfigured
+        val substitutable = youTube && SourceResolver.canSubstituteForYouTube()
         job = videoIds.firstOrNull()?.let { next ->
             val target = upcoming.firstOrNull { it.mediaId == next }?.target
             // A track the listener reverted plays from its own `#original`
@@ -1488,8 +1489,8 @@ object AudioCache {
                 // earlier play: the player reads that head straight off disk,
                 // and the pin would then stream the substitute after it. That
                 // track's way up is the second look — see [heldByYouTube].
-                val youTubeFilled = heldByYouTube(cacheKeyOf(Uri.parse("bitchord://watch?v=$next")))
-                val warmed = if (substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
+                val youTubeFilled = youTube && heldByYouTube(cacheKeyOf(Uri.parse("bitchord://watch?v=$next")))
+                val warmed = if (youTube && substitutable && target != null && !pinnedToYouTube && !youTubeFilled) {
                     runCatching { SourceResolver.prefetchSubstitute(target) }
                         .onFailure { TrackLog.d(TAG, "warm-up substitute failed for $next: ${it.message}", about = next) }
                         .getOrNull()
@@ -1500,7 +1501,9 @@ object AudioCache {
                 // Safe to fill for the same reason in both cases: either nothing
                 // outranks YouTube and read-ahead is the only writer, or a
                 // source has been pinned and every writer now resolves to it.
-                val cacheBytes = (!substitutable || warmed != null) && !pinnedToYouTube
+                // The configured OpenSubsonic server replaces YouTube entirely,
+                // so its streams are the only writer and need no source pin.
+                val cacheBytes = if (!youTube) true else (!substitutable || warmed != null) && !pinnedToYouTube
                 if (cacheBytes) {
                     launch(TrackLog.about(next)) {
                         delay(PREFETCH_DELAY_MS)
@@ -1513,7 +1516,7 @@ object AudioCache {
                         if (!SmartTrackBuffer.holdsBandwidthForCurrentTrack()) fetchWhole(next)
                     }
                 }
-                launch {
+                if (youTube) launch {
                     delay(PREFETCH_DELAY_MS)
                     for (id in videoIds.take(QUEUE_LOOKAHEAD + 1).let { if (cacheBytes) it.drop(1) else it }) {
                         // A track already pinned to another source has no use
@@ -1654,8 +1657,7 @@ object AudioCache {
 
     /** @return true once every range of [videoId] is on disk. */
     private suspend fun cacheWholeOnce(videoId: String): Boolean {
-        val total = runCatching { StreamResolver.contentLength(videoId) }.getOrNull()
-            ?: return false
+        val total = mediaByteLength(videoId).takeIf { it > 0 } ?: return false
 
         var position = 0L
         while (position < total) {
@@ -1941,16 +1943,7 @@ object AudioCache {
         if (!analysisHeadsInFlight.add(videoId)) return
         scope.launch {
             try {
-                val downloadedBytes = downloadedFileSize(videoId)
-                val total = when {
-                    downloadedBytes != null -> downloadedBytes
-                    SubsonicConfig.isConfigured -> subsonicAnalysisHeadLength(videoId)
-                    else -> runCatching { StreamResolver.contentLength(videoId) }
-                        .onFailure {
-                            TrackLog.w(TAG, "contentLength failed for $videoId: ${it.message}", videoId)
-                        }
-                        .getOrNull() ?: 0L
-                }
+                val total = mediaByteLength(videoId)
                 val want = analysisHeadSize(total)
                 analysisHeadWant[videoId] = want
                 TrackLog.w(
@@ -2013,6 +2006,20 @@ object AudioCache {
         }
     }
 
+    /**
+     * The byte length of [videoId] as it will be read now: a downloaded copy,
+     * the configured OpenSubsonic stream, or the original YouTube stream.
+     */
+    private suspend fun mediaByteLength(videoId: String): Long {
+        downloadedFileSize(videoId)?.let { return it }
+        if (SubsonicConfig.isConfigured) return subsonicStreamLength(videoId)
+        return runCatching { StreamResolver.contentLength(videoId) }
+            .onFailure {
+                TrackLog.w(TAG, "contentLength failed for $videoId: ${it.message}", videoId)
+            }
+            .getOrNull() ?: 0L
+    }
+
     /** The size of a downloaded copy already on the device, with no network read. */
     private fun downloadedFileSize(videoId: String): Long? {
         val local = Downloads.verifiedSavedUri(videoId) ?: return null
@@ -2033,7 +2040,7 @@ object AudioCache {
      * stores. A transcoded stream differs from that size, so only then probe
      * the stream URL's total with a one-byte range request.
      */
-    private suspend fun subsonicAnalysisHeadLength(videoId: String): Long {
+    private suspend fun subsonicStreamLength(videoId: String): Long {
         val streamUrl = SubsonicConfig.streamUrlForNow(videoId)
         val transcoded = Uri.parse(streamUrl).getQueryParameter("maxBitRate") != null
         if (!transcoded) return SubsonicBackendHost.backend?.songSize(videoId) ?: 0L
@@ -2059,7 +2066,7 @@ object AudioCache {
                 total?.takeIf { it > 0 }
             }
         }.onFailure {
-            TrackLog.w(TAG, "analysis head length probe failed: ${it::class.java.simpleName}")
+            TrackLog.w(TAG, "Subsonic stream length probe failed: ${it::class.java.simpleName}")
         }.getOrNull() ?: 0L
 
     /**
