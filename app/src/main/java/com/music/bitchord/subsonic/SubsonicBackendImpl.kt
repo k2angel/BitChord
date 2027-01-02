@@ -1172,6 +1172,22 @@ class SubsonicBackendImpl(
         }
     }
 
+    override suspend fun songDuration(songId: String): Int? = guard {
+        read { db, gen ->
+            if (gen <= 0L) return@read null
+            db.rawQuery(
+                "SELECT duration FROM songs WHERE generation=? AND id=? LIMIT 1",
+                arrayOf(gen.toString(), songId),
+            ).use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                    cursor.getInt(0).takeIf { it > 0 }
+                } else {
+                    null
+                }
+            }
+        }
+    }.getOrNull()
+
     override suspend fun account(): Result<Account> = Result.success(
         Account(
             name = SubsonicConfig.username.ifBlank { "Subsonic" },
